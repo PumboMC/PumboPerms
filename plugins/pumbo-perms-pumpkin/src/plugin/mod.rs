@@ -9,7 +9,7 @@ mod push;
 mod settings;
 mod state;
 
-use std::cell::RefCell;
+use std::sync::{Arc, Mutex};
 
 use pumbo_common::clock::now_ms;
 use pumbo_common::lang::Lang;
@@ -19,13 +19,22 @@ use pumbo_perms_core::config::CoreCfg;
 use pumbo_perms_core::engine::Engine;
 use pumbo_perms_core::store::PermsStore;
 
-use api::{Command, Context, EventPriority, Permission, PermissionDefault, Plugin, PluginMetadata, SchedulerExt};
+use api::{Command, Context, EventPriority, Permission, PermissionDefault, Plugin, PluginMetadata, Server};
 
 use crate::PLUGIN_NAME;
 
-thread_local! {
-    /// For `ipc`, which gets no server handle.
-    static SERVER: RefCell<Option<api::Server>> = const { RefCell::new(None) };
+/// For `ipc`, which gets no server handle. A `static` (thread-locals do not
+/// outlive a call) with a shared handle, so a call is awaited with it released.
+static SERVER: Mutex<Option<Arc<Server>>> = Mutex::new(None);
+
+fn server() -> Option<Arc<Server>> {
+    SERVER.try_lock().ok().and_then(|s| s.clone())
+}
+
+fn set_server(server: Option<Server>) {
+    if let Ok(mut s) = SERVER.try_lock() {
+        *s = server.map(Arc::new);
+    }
 }
 
 pub struct PumboPerms;
@@ -62,7 +71,7 @@ impl Plugin for PumboPerms {
         }
     }
 
-    fn on_load(&self, context: Context) -> Result<(), String> {
+    async fn on_load(&self, context: Context) -> Result<(), String> {
         pumbo_common::panic::install(api::error);
         let dir = context.get_data_folder();
         let _ = std::fs::create_dir_all(format!("{dir}/exports"));
@@ -105,7 +114,7 @@ impl Plugin for PumboPerms {
         );
         state::install(state::Rt::with_lock(dir, cfg, engine, check_event, lock, now));
         state::flush_logs();
-        SERVER.with(|s| *s.borrow_mut() = Some(context.get_server()));
+        set_server(Some(context.get_server()));
 
         // Nodes in Pumpkin's registry: operators of the configured level keep
         // them by Pumpkin's own rules too (a reload may find them registered).
@@ -137,42 +146,42 @@ impl Plugin for PumboPerms {
             for node in &tree {
                 command = command.then(commands::node(node, &mut Vec::new(), suggest));
             }
-            context.register_command(command.execute(commands::Pp { path: Vec::new() }), &command_node);
+            context.register_command(command.execute(commands::Pp { path: Vec::new() }), command_node.clone()).await;
         }
 
-        context.register_event_handler::<api::PlayerJoinEvent, _>(events::Join, EventPriority::Lowest, false)?;
-        context.register_event_handler::<api::PlayerLeaveEvent, _>(events::Leave, EventPriority::Lowest, false)?;
+        context.register_event_handler::<api::PlayerJoinEvent, _>(events::Join, EventPriority::Lowest, false);
+        context.register_event_handler::<api::PlayerLeaveEvent, _>(events::Leave, EventPriority::Lowest, false);
         context.register_event_handler::<api::PlayerChangeWorldEvent, _>(
             events::ChangeWorld,
             EventPriority::Lowest,
             false,
-        )?;
+        );
         // `provider.refresh-seconds` is read at every run, so a reload changes it.
-        context.schedule_repeating_task(20, 20, |server| events::tick(&server));
+        api::scheduler::schedule_repeating_task(20, 20, events::tick);
         // The first run imports other sources and takes over the attachments
         // (not in on_load: other plugins answer only after their load). Every
         // second, the pass itself decides when it is due.
-        context.schedule_repeating_task(1, 20, |server| import::tick(&server));
+        api::scheduler::schedule_repeating_task(1, 20, import::tick);
 
         // Players already online (a reload of the plugin): the first import
         // pass checks the whole catalog on them, so attachments an earlier
         // run left go (R32).
         let server = context.get_server();
         for player in server.get_all_players() {
-            events::track(&server, &player);
+            events::track(&server, &player).await;
         }
 
-        context.register_event_handler::<api::PlayerCommandSendEvent, _>(
+        context.register_event_handler::<api::PlayerCommandPreprocessEvent, _>(
             events::AliasGuard { check_event },
             EventPriority::Highest,
             true,
-        )?;
+        );
         if check_event {
             context.register_event_handler::<api::PlayerPermissionCheckEvent, _>(
                 events::Check,
                 EventPriority::Highest,
                 true,
-            )?;
+            );
             api::warn(
                 "PumboPerms: provider.check-event is on. Pumpkin 0.2.0 can hang with it (plugin hot reload with players online, many permission checks at once); use it only for testing. Command lists are not resent after changes in this mode.",
             );
@@ -181,7 +190,7 @@ impl Plugin for PumboPerms {
         Ok(())
     }
 
-    fn on_unload(&self, context: Context) -> Result<(), String> {
+    async fn on_unload(&self, context: Context) -> Result<(), String> {
         // Take back what was set (unset does not call back into plugins);
         // command lists are not resent here.
         let pushed = state::with(|rt| std::mem::take(&mut rt.pushed)).unwrap_or_default();
@@ -195,48 +204,56 @@ impl Plugin for PumboPerms {
         }
         // Closing the database lets a new instance open it (plugin reload).
         state::uninstall();
-        SERVER.with(|s| *s.borrow_mut() = None);
+        set_server(None);
         Ok(())
     }
 
-    fn handle_ipc_message(&self, _sender: String, message: Vec<u8>) -> Result<Vec<u8>, String> {
+    async fn handle_ipc_message(&self, _sender: String, message: Vec<u8>) -> Result<Vec<u8>, String> {
         let now = now_ms();
         // PumpkinPIE asks from inside its own handler: the answer comes from
         // memory, before anything here calls the host.
         if let Some(req) = crate::pie::request(&message) {
-            return Ok(pie::answer(&req, now));
+            return Ok(pie::answer(&req, now).await);
         }
-        SERVER.with(|s| {
-            let server = s.borrow();
-            // Every entry looks at expired nodes: the periodic task may be frozen.
-            if let Some(server) = server.as_ref() {
-                let result = state::with(|rt| (rt.due_expiry(now), rt.resend()));
-                state::flush_logs();
-                if let Some((plans, resend)) = result {
-                    push::apply_plans(server, None, plans, resend);
-                }
+        // Every entry looks at expired nodes: the periodic task may be frozen.
+        if let Some(server) = server() {
+            let result = state::with(|rt| (rt.due_expiry(now), rt.resend()));
+            state::flush_logs();
+            if let Some((plans, resend)) = result {
+                push::apply_plans(&server, None, plans, resend).await;
             }
-            if state::passive() {
-                // From what the proxy decided, without the state, so `hello` from PumboBridge never finds it busy.
-                let has = |uuid: &str, node: &str| state::proxy_decision(&from_bridge(uuid)?, node);
-                return Ok(state::passive_reply(&message, has, player_info));
-            }
-            state::with(|rt| state::ipc_reply(&message, Some(&mut rt.engine), now))
-                .unwrap_or_else(|| state::ipc_reply(&message, None, now))
-        })
+        }
+        if state::passive() {
+            // From what the proxy decided, without the state, so `hello` from
+            // PumboBridge never finds it busy. The bridge is asked first.
+            let info = match state::passive_uuid(&message) {
+                Some(uuid) => from_bridge(&uuid).await,
+                None => None,
+            };
+            let has = |_: &str, node: &str| state::proxy_decision(info.as_deref()?, node);
+            return Ok(state::passive_reply(&message, has, |_| bridge_data(info.as_deref()?)));
+        }
+        state::with(|rt| state::ipc_reply(&message, Some(&mut rt.engine), now))
+            .unwrap_or_else(|| state::ipc_reply(&message, None, now))
     }
 }
 
 /// PumboBridge's `player-info` answer for a player.
-fn from_bridge(uuid: &str) -> Option<Vec<u8>> {
+async fn from_bridge(uuid: &str) -> Option<Vec<u8>> {
     let msg = serde_json::json!({"op": "player-info", "uuid": uuid}).to_string();
-    import::send(import::BRIDGE, msg.as_bytes())
+    import::send(import::BRIDGE, msg.as_bytes()).await
 }
 
-/// What PumboBridge carries from the proxy for a player (`perm-set.info`).
-fn player_info(uuid: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(&from_bridge(uuid)?).ok()?;
+/// What PumboBridge carries from the proxy for a player (`perm-set.info`),
+/// from its `player-info` answer.
+fn bridge_data(player_info: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(player_info).ok()?;
     Some(v.get("data")?.as_str()?.to_string())
 }
 
-crate::papi::register_plugin!(PumboPerms);
+/// [`bridge_data`] for a player, asked now.
+async fn player_info(uuid: &str) -> Option<String> {
+    bridge_data(&from_bridge(uuid).await?)
+}
+
+pumpkin_plugin_api::register_plugin!(PumboPerms);

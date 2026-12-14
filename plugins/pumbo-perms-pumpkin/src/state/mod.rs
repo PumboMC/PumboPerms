@@ -4,14 +4,21 @@
 //! natively.
 //!
 //! A handler takes what it needs from the host first, decides inside [`with`]
-//! and calls the host only after the state is released. That matters: a host
-//! call can make Pumpkin check a permission, which (in check-event mode) comes
-//! back into this plugin while the first handler still runs. Such a nested
-//! call finds the state busy ([`with`] returns `None`) instead of waiting for
-//! itself.
+//! and calls the host only after the state is released. [`with`] takes a plain
+//! closure, so the state is never held across an `.await`: while a handler
+//! waits for the host, Pumpkin can run another handler of this plugin (a
+//! permission check the call caused, a message from another plugin), and that
+//! one finds the state free. The state can change during such a wait, so a
+//! handler reads it again after every `.await`.
+//!
+//! The state lives in `static`s, not in `thread_local!`: on wasm32-wasip3 every
+//! call into the plugin runs as a task of its own with fresh thread-locals. Its
+//! lock is only tried, never waited for (waiting would stop the whole plugin):
+//! a call that finds it taken gets `None` and answers as when the plugin is busy.
 
-use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use pumbo_common::lang::Lang;
 use pumbo_common::store::DbLock;
@@ -25,7 +32,7 @@ mod ipc;
 mod players;
 
 pub use import::{Answer, Bridge, BridgeMode, HOLD_MS, PASS_MS, Step, decide_import, export_answer, perms_mode};
-pub use ipc::{SenderKind, ipc_reply, passive_reply, proxy_decision, who_for};
+pub use ipc::{SenderKind, ipc_reply, passive_reply, passive_uuid, proxy_decision, who_for};
 
 /// What is known about an online player.
 #[derive(Debug, Clone)]
@@ -298,26 +305,41 @@ fn own_host_nodes() -> Vec<String> {
     pumbo_perms_core::command::own_nodes().iter().map(|n| pumbo_perms_core::node::host_form(n)).collect()
 }
 
+#[cfg(not(test))]
+static RT: Mutex<Option<Rt>> = Mutex::new(None);
+/// The proxy's PumboPerms rules the network (PumboPerms spec §16): this
+/// plugin writes no attachments and PumboBridge does. Outside the state, so
+/// that `hello` from the bridge never finds it busy.
+#[cfg(not(test))]
+static PASSIVE: AtomicBool = AtomicBool::new(false);
+
+// Native tests run in parallel threads: each test gets a state of its own.
+#[cfg(test)]
 thread_local! {
-    static RT: RefCell<Option<Rt>> = const { RefCell::new(None) };
-    /// The proxy's PumboPerms rules the network (PumboPerms spec §16): this
-    /// plugin writes no attachments and PumboBridge does. Outside the state, so
-    /// that `hello` from the bridge never finds it busy.
-    static PASSIVE: Cell<bool> = const { Cell::new(false) };
+    static RT: Mutex<Option<Rt>> = const { Mutex::new(None) };
+    static PASSIVE: AtomicBool = const { AtomicBool::new(false) };
+}
+
+/// Runs `f` on the state and the passive flag (in a test, those of its thread).
+fn cells<R>(f: impl FnOnce(&Mutex<Option<Rt>>, &AtomicBool) -> R) -> R {
+    #[cfg(not(test))]
+    return f(&RT, &PASSIVE);
+    #[cfg(test)]
+    RT.with(|rt| PASSIVE.with(|passive| f(rt, passive)))
 }
 
 pub fn passive() -> bool {
-    PASSIVE.with(Cell::get)
+    cells(|_, p| p.load(Ordering::Relaxed))
 }
 
 /// Sets the mode; true when it changed.
 pub fn set_passive(on: bool) -> bool {
-    PASSIVE.with(|p| p.replace(on)) != on
+    cells(|_, p| p.swap(on, Ordering::Relaxed)) != on
 }
 
 pub fn install(rt: Rt) {
-    RT.with(|c| {
-        if let Ok(mut g) = c.try_borrow_mut() {
+    cells(|c, _| {
+        if let Ok(mut g) = c.try_lock() {
             *g = Some(rt);
         }
     });
@@ -325,16 +347,16 @@ pub fn install(rt: Rt) {
 
 /// Drops the state (closes the database).
 pub fn uninstall() {
-    RT.with(|c| {
-        if let Ok(mut g) = c.try_borrow_mut() {
+    cells(|c, _| {
+        if let Ok(mut g) = c.try_lock() {
             *g = None;
         }
     });
 }
 
-/// Runs `f` on the state; `None` when it is not loaded or busy (a nested call).
+/// Runs `f` on the state; `None` when it is not loaded or taken.
 pub fn with<R>(f: impl FnOnce(&mut Rt) -> R) -> Option<R> {
-    RT.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+    cells(|c, _| c.try_lock().ok().and_then(|mut g| g.as_mut().map(f)))
 }
 
 #[cfg(test)]

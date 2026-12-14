@@ -16,9 +16,8 @@
 //!
 //! What each source added is kept in the database (its ledger), so a later
 //! import changes only that and `/pp import undo` takes it back.
-//! The import tick calls other plugins outside the state (`ipc` may run that
-//! plugin's handler inside it); `/pp import` asks its source inside the
-//! state, so a call back into PumboPerms finds it busy.
+//! Other plugins are asked outside the state (the answer is awaited, and the
+//! plugin may call back into PumboPerms meanwhile), also for `/pp import`.
 
 use pumbo_common::clock::now_ms;
 use pumbo_common::lang::Lang;
@@ -35,21 +34,22 @@ use super::state::{self, Answer, Bridge, Rt, Step};
 pub const BRIDGE: &str = "pumbobridge";
 
 /// The answer of another plugin, `None` when it is not there or failed.
-pub fn send(plugin: &str, msg: &[u8]) -> Option<Vec<u8>> {
-    crate::papi::ipc::send_ipc_message(plugin, msg).ok()?.ok()
+pub async fn send(plugin: &str, msg: &[u8]) -> Option<Vec<u8>> {
+    api::ipc::send_ipc_message(plugin.to_string(), msg.to_vec()).await.ok()?.ok()
 }
 
-fn ask(plugin: &str) -> Answer {
-    state::export_answer(send(plugin, br#"{"op":"export-permissions"}"#).as_deref()).1
+async fn ask(plugin: &str) -> Answer {
+    state::export_answer(send(plugin, br#"{"op":"export-permissions"}"#).await.as_deref()).1
 }
 
 /// PumboBridge's `perms-mode`, or what an older one exports.
-fn bridge() -> Bridge {
-    let Some(reply) = send(BRIDGE, br#"{"op":"perms-mode"}"#) else { return Bridge::Absent };
+async fn bridge() -> Bridge {
+    let Some(reply) = send(BRIDGE, br#"{"op":"perms-mode"}"#).await else { return Bridge::Absent };
     match state::perms_mode(&reply) {
         Some(m) => Bridge::Mode(m),
         None => {
-            let (flag, answer) = state::export_answer(send(BRIDGE, br#"{"op":"export-permissions"}"#).as_deref());
+            let exported = send(BRIDGE, br#"{"op":"export-permissions"}"#).await;
+            let (flag, answer) = state::export_answer(exported.as_deref());
             Bridge::Old(flag, answer)
         }
     }
@@ -102,11 +102,16 @@ fn plugin_of(source: &str) -> &str {
     if source == "proxy" { BRIDGE } else { source }
 }
 
-fn fetch(lang: &Lang, server: &Server, source: &str) -> Result<(String, Snapshot), String> {
+/// What `/pp import run|preview <source>` imports, asked before [`command`]
+/// takes the state; nothing for `undo` and while the proxy rules.
+pub async fn fetch(lang: &Lang, server: &Server, source: &str, mode: SourceMode) -> Result<(String, Snapshot), String> {
+    if mode == SourceMode::Undo || (source == "proxy" && state::passive()) {
+        return Err(String::new());
+    }
     if source == "attachments" {
         return attachments(server).ok_or_else(|| lang.get("source-no-attachments"));
     }
-    match ask(plugin_of(source)) {
+    match ask(plugin_of(source)).await {
         Answer::Data(f, s) => Ok((f, s)),
         Answer::Pending => Err(lang.get("source-pending")),
         Answer::Absent => Err(lang.format("source-absent", &Args::new().arg(plugin_of(source)))),
@@ -114,27 +119,32 @@ fn fetch(lang: &Lang, server: &Server, source: &str) -> Result<(String, Snapshot
     }
 }
 
-/// `/pp import run|preview|undo <source>` (runs inside the state: `ipc`
-/// into another plugin cannot come back here, the state is busy then).
-pub fn command(rt: &mut Rt, server: &Server, who: &Who, source: &str, mode: SourceMode, now: u64) -> Outcome {
+/// `/pp import run|preview|undo <source>` with what [`fetch`] got.
+pub fn command(
+    rt: &mut Rt,
+    who: &Who,
+    source: &str,
+    mode: SourceMode,
+    data: Result<(String, Snapshot), String>,
+    now: u64,
+) -> Outcome {
     if source == "proxy" && mode != SourceMode::Undo && state::passive() {
         // The bridge holds only the flag that the proxy rules: nothing to import.
         return Outcome { reply: ui::warn(rt.lang(), "import-proxy-rules", &Args::new()), ..Outcome::default() };
     }
-    let data = if mode == SourceMode::Undo { Err(String::new()) } else { fetch(rt.lang(), server, source) };
     command::import_source(&mut rt.engine, who, source, data, mode, now)
 }
 
 /// The proxy's PumboPerms rules (`on`) or not any more: steps back or takes
 /// over again.
-fn proxy_rules(on: bool) {
+async fn proxy_rules(on: bool) {
     if !state::set_passive(on) {
         return;
     }
     if on {
         // Everything this plugin set goes to the bridge, which unsets it
         // (offline players at their join) and writes the proxy's decisions.
-        let taken = take();
+        let taken = take().await;
         api::info(&format!(
             "PumboPerms: the proxy's PumboPerms rules this network: this plugin stepped back{}; set ranks with /pp on the proxy",
             if taken { ", PumboBridge writes the permissions" } else { "" }
@@ -150,10 +160,10 @@ fn proxy_rules(on: bool) {
 
 /// Hands what this plugin set to PumboBridge, which takes it off; whether the
 /// bridge took it.
-fn take() -> bool {
+async fn take() -> bool {
     let nodes = state::with(Rt::hand_over).unwrap_or_default();
     let msg = serde_json::json!({"op": "take-permissions", "nodes": nodes}).to_string();
-    send(BRIDGE, msg.as_bytes()).is_some_and(|r| {
+    send(BRIDGE, msg.as_bytes()).await.is_some_and(|r| {
         serde_json::from_slice::<serde_json::Value>(&r).ok().and_then(|v| v.get("ok")?.as_bool()) == Some(true)
     })
 }
@@ -161,7 +171,7 @@ fn take() -> bool {
 /// Every [`state::PASS_MS`] from the first tick (every run while the first
 /// pass waits for the proxy): whether the proxy's PumboPerms rules, the first
 /// import pass, then (with `import.follow`) new versions of the sources.
-pub fn tick(server: &Server) {
+pub async fn tick(server: Server) {
     let now = now_ms();
     let due = state::with(|rt| {
         rt.refresh_lock(now);
@@ -171,22 +181,22 @@ pub fn tick(server: &Server) {
     });
     state::flush_logs();
     let Some((plans, resend, due)) = due else { return };
-    push::apply_plans(server, None, plans, resend);
-    push::resend_due(server);
+    push::apply_plans(&server, None, plans, resend).await;
+    push::resend_due(&server).await;
     if !due {
         return;
     }
-    let bridge = bridge();
+    let bridge = bridge().await;
     // The mode in this answer is from before a switch below.
     let was_passive = state::passive();
     if let Some(on) = bridge.proxy_rules() {
-        proxy_rules(on);
+        proxy_rules(on).await;
     }
     if let Bridge::Mode(m) = &bridge
         && m.mode == "local"
         && was_passive
         && state::passive()
-        && take()
+        && take().await
     {
         api::info("PumboPerms: PumboBridge had stopped writing the permissions; it writes them again");
     }
@@ -222,7 +232,7 @@ pub fn tick(server: &Server) {
         for source in sources {
             let answer = match bridge.proxy_source(&ledger).filter(|_| source == "proxy") {
                 Some(a) => a,
-                None => ask(plugin_of(&source)),
+                None => ask(plugin_of(&source)).await,
             };
             answers.push((source, answer));
         }
@@ -230,7 +240,7 @@ pub fn tick(server: &Server) {
     let pending = answers.iter().any(|(_, a)| matches!(a, Answer::Pending));
     let any_data = answers.iter().any(|(_, a)| matches!(a, Answer::Data(..)));
     let fallback = if cfg.enabled && !ready && !any_data && !pending && !attachments_imported {
-        attachments(server)
+        attachments(&server)
     } else {
         None
     };
@@ -239,9 +249,9 @@ pub fn tick(server: &Server) {
     let Some((first, plans, resend)) = result else { return };
     if first {
         // The bridge (if any) takes its attachments back before ours go on.
-        if send(BRIDGE, br#"{"op":"release-permissions"}"#).is_some() {
+        if send(BRIDGE, br#"{"op":"release-permissions"}"#).await.is_some() {
             api::info("PumboPerms: took over the permissions from PumboBridge");
         }
     }
-    push::apply_plans(server, None, plans, resend);
+    push::apply_plans(&server, None, plans, resend).await;
 }

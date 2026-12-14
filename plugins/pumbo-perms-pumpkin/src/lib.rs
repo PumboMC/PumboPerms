@@ -68,16 +68,6 @@ pub const BUNDLES: [Bundle; 3] = [pumbo_common::lang::COMMON, pumbo_perms_core::
 /// Name of the plugin on Pumpkin; also the namespace of its permission nodes.
 pub const PLUGIN_NAME: &str = "pumboperms";
 
-#[cfg(all(target_arch = "wasm32", feature = "mc263", feature = "mc262"))]
-compile_error!("enable only one of the features `mc263` and `mc262`");
-#[cfg(all(target_arch = "wasm32", not(any(feature = "mc263", feature = "mc262"))))]
-compile_error!("enable one of the features `mc263` (Pumpkin 0.2.2, 0.2.1 or 0.2.0) or `mc262` (Pumpkin 0.1.0-dev)");
-
-#[cfg(all(target_arch = "wasm32", feature = "mc262", not(feature = "mc263")))]
-extern crate api262 as papi;
-#[cfg(all(target_arch = "wasm32", feature = "mc263", not(feature = "mc262")))]
-extern crate api263 as papi;
-
 #[cfg(target_arch = "wasm32")]
 pub mod plugin;
 

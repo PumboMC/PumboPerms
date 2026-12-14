@@ -29,23 +29,23 @@ pub fn apply(player: &Player, ops: &[Op]) -> bool {
 
 /// Sends the command list again (setting the operator level to the same
 /// value makes Pumpkin send it), so Tab completion matches the permissions.
-pub fn resend(player: &Player) {
-    player.set_permission_level(player.get_permission_level());
+pub async fn resend(player: &Player) {
+    player.set_permission_level(player.get_permission_level()).await;
 }
 
 /// Applies plans to the players still online (`me`: the player of the
 /// event, which the server may not list), then records them in the state.
 /// With `resend`, a player whose command list changed gets it again, at most
-/// once a second (`state::RESEND_MS`).
-pub fn apply_plans(server: &Server, me: Option<&Player>, plans: Vec<Plan>, resend: bool) {
+/// once a second (`state::RESEND_MS`). Nothing is awaited before the plans
+/// are recorded; the command lists are awaited after.
+pub async fn apply_plans(server: &Server, me: Option<&Player>, plans: Vec<Plan>, resend: bool) {
     if plans.is_empty() {
         return;
     }
     let mut done = Vec::new();
     let mut touched = Vec::new();
     for plan in plans {
-        let mut found = None;
-        on_player(server, me, &plan.uuid, |player| found = Some(apply(player, &plan.ops)));
+        let found = on_player(server, me, &plan.uuid, async |player| apply(player, &plan.ops)).await;
         let Some(commands) = found else { continue };
         if commands && resend {
             touched.push(plan.uuid.clone());
@@ -57,27 +57,32 @@ pub fn apply_plans(server: &Server, me: Option<&Player>, plans: Vec<Plan>, resen
         rt.applied(done);
         rt.resends(touched, now)
     });
-    resend_to(server, me, due.unwrap_or_default());
+    resend_to(server, me, due.unwrap_or_default()).await;
 }
 
 /// Command lists that waited for their turn.
-pub fn resend_due(server: &Server) {
+pub async fn resend_due(server: &Server) {
     let now = now_ms();
     let due = state::with(|rt| rt.due_resends(now)).unwrap_or_default();
-    resend_to(server, None, due);
+    resend_to(server, None, due).await;
 }
 
-fn resend_to(server: &Server, me: Option<&Player>, uuids: Vec<String>) {
+async fn resend_to(server: &Server, me: Option<&Player>, uuids: Vec<String>) {
     for uuid in uuids {
-        on_player(server, me, &uuid, resend);
+        on_player(server, me, &uuid, resend).await;
     }
 }
 
-/// Runs `f` on the online player `uuid`.
-fn on_player(server: &Server, me: Option<&Player>, uuid: &str, f: impl FnOnce(&Player)) {
+/// Runs `f` on the online player `uuid`; `None` when they are not online.
+async fn on_player<R>(
+    server: &Server,
+    me: Option<&Player>,
+    uuid: &str,
+    f: impl AsyncFnOnce(&Player) -> R,
+) -> Option<R> {
     if let Some(p) = me.filter(|p| api::uuid_string(&p.get_id()) == uuid) {
-        f(p);
-    } else if let Some(p) = api::parse_uuid(uuid).and_then(|id| server.get_player_by_uuid(id)) {
-        f(&p);
+        return Some(f(p).await);
     }
+    let p = api::parse_uuid(uuid).and_then(|id| server.get_player_by_uuid(id))?;
+    Some(f(&p).await)
 }

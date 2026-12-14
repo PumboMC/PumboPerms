@@ -25,7 +25,7 @@ pub struct Pp {
 }
 
 impl CommandHandler for Pp {
-    fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
+    async fn handle(&self, sender: CommandSender, server: Server, args: ConsumedArgs) -> Result<i32, CommandError> {
         let mut words = Vec::new();
         for word in &self.path {
             match word {
@@ -43,7 +43,7 @@ impl CommandHandler for Pp {
                 }
             }
         }
-        run(&sender, &server, &words);
+        run(&sender, &server, &words).await;
         Ok(1)
     }
 }
@@ -92,7 +92,7 @@ pub fn who_of(sender: &CommandSender) -> Option<Who> {
     state::who_for(kind, player.as_ref().map(|(n, u, l, w)| (n.as_str(), u.as_str(), *l, w.as_str())))
 }
 
-fn run(sender: &CommandSender, server: &Server, args: &[String]) {
+async fn run(sender: &CommandSender, server: &Server, args: &[String]) {
     let Some(who) = who_of(sender) else {
         let refused = state::with(|rt| ui::error(rt.lang(), "sender-refused", &Args::new()));
         api::reply(
@@ -102,7 +102,7 @@ fn run(sender: &CommandSender, server: &Server, args: &[String]) {
         return;
     };
     let now = now_ms();
-    let result = state::with(|rt| {
+    let first = state::with(|rt| {
         let mut plans = rt.due_expiry(now);
         // The sender's operator level as Pumpkin has it now.
         if let Some(uuid) = &who.uuid
@@ -127,6 +127,21 @@ fn run(sender: &CommandSender, server: &Server, args: &[String]) {
             let env = Env { now, online: &lookup, version: env!("CARGO_PKG_VERSION"), version_rows: rows };
             command::run(engine, &who, args, &env)
         };
+        let lang = matches!(out.action, Some(Action::Source(..))).then(|| rt.lang().clone());
+        (plans, out, lang, rt.resend())
+    });
+    let Some((mut plans, out, lang, resend)) = first else { return busy(sender) };
+    // `/pp import run|preview <source>`: the source is asked with the state
+    // released, as it may call back into PumboPerms; the changes found so far
+    // are set before that, so none waits across it.
+    let data = match (&out.action, &lang) {
+        (Some(Action::Source(source, mode)), Some(lang)) => {
+            push::apply_plans(server, None, std::mem::take(&mut plans), resend).await;
+            Some(super::import::fetch(lang, server, source, *mode).await)
+        }
+        _ => None,
+    };
+    let result = state::with(|rt| {
         let mut reply = out.reply;
         let mut changed = out.changed;
         let mut log = out.log;
@@ -144,7 +159,8 @@ fn run(sender: &CommandSender, server: &Server, args: &[String]) {
                 log = o.log.or(log);
             }
             Some(Action::Source(source, mode)) => {
-                let o = super::import::command(rt, server, &who, &source, mode, now);
+                let data = data.unwrap_or_else(|| Err(String::new()));
+                let o = super::import::command(rt, &who, &source, mode, data, now);
                 reply = o.reply;
                 changed |= o.changed;
             }
@@ -179,10 +195,7 @@ fn run(sender: &CommandSender, server: &Server, args: &[String]) {
         (reply, plans, notify, rt.resend())
     });
     state::flush_logs();
-    let Some((mut reply, plans, notify, resend)) = result else {
-        api::reply(sender, &Text::parse("&cPumboPerms is busy, try again."));
-        return;
-    };
+    let Some((mut reply, plans, notify, resend)) = result else { return busy(sender) };
     if state::passive()
         && let Some(mut note) = state::with(|rt| ui::warn(rt.lang(), "proxy-rules", &Args::new()))
     {
@@ -190,12 +203,16 @@ fn run(sender: &CommandSender, server: &Server, args: &[String]) {
         reply = note;
     }
     api::reply(sender, &reply);
-    push::apply_plans(server, None, plans, resend);
+    push::apply_plans(server, None, plans, resend).await;
     for (uuid, text) in notify {
         if let Some(p) = api::parse_uuid(&uuid).and_then(|id| server.get_player_by_uuid(id)) {
             api::tell(&p, &text);
         }
     }
+}
+
+fn busy(sender: &CommandSender) {
+    api::reply(sender, &Text::parse("&cPumboPerms is busy, try again."));
 }
 
 fn version_rows(rt: &Rt) -> Vec<(String, String)> {
@@ -229,7 +246,7 @@ fn import(rt: &mut Rt, who: &Who, name: &str, now: u64) -> command::Outcome {
 pub struct Suggest;
 
 impl CommandSuggestionHandler for Suggest {
-    fn suggest(&self, sender: CommandSender, server: Server, request: SuggestionRequest) -> CommandSuggestions {
+    async fn suggest(&self, sender: CommandSender, server: Server, request: SuggestionRequest) -> CommandSuggestions {
         let typed = request.input.split_once(' ').map_or("", |(_, rest)| rest);
         let mut args = split_args(typed);
         if typed.is_empty() || typed.ends_with(' ') {

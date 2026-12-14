@@ -90,6 +90,17 @@ pub fn passive_reply(
     reply.to_string().into_bytes()
 }
 
+/// The player a message to [`passive_reply`] asks about, in the form `has`
+/// and `info` get it; `None` for `hello` and a message it cannot read.
+pub fn passive_uuid(message: &[u8]) -> Option<String> {
+    use pumbo_perms_core::ipc::{self, Request};
+    let uuid = match ipc::parse(message).ok()? {
+        Request::Check { uuid, .. } | Request::Info { uuid, .. } | Request::Fill { uuid, .. } => uuid,
+        Request::Hello => return None,
+    };
+    Some(pumbo_common::id::Uuid::parse(&uuid)?.to_string())
+}
+
 /// The proxy's decision for `node` (Pumpkin's spelling) from PumboBridge's
 /// `player-info` answer. Not `has_permission`: a registry default is no
 /// decision, and it would fire the permission check event from an ipc call.

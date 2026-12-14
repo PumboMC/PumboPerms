@@ -91,3 +91,18 @@ fn passive_ipc_answers_from_proxy_data() {
     let other = "00000000-0000-0000-0000-000000000002";
     assert_eq!(ask(format!(r#"{{"op":"info","uuid":"{other}"}}"#))["error"], "proxy-rules");
 }
+
+#[test]
+fn passive_uuid_is_the_player_passive_reply_asks_about() {
+    // The plugin asks PumboBridge about this player before `passive_reply`.
+    for msg in [
+        format!(r#"{{"op":"check","uuid":"{U}","node":"pumbo.bans.ban"}}"#),
+        format!(r#"{{"op":"info","uuid":"{}"}}"#, U.replace('-', "")),
+        format!(r#"{{"op":"fill","uuid":"{U}","text":"%pumboperms_prefix%"}}"#),
+    ] {
+        assert_eq!(passive_uuid(msg.as_bytes()).as_deref(), Some(U), "{msg}");
+    }
+    for msg in [r#"{"op":"hello"}"#, r#"{"op":"nope"}"#, "{oops", r#"{"op":"info","uuid":"steve"}"#] {
+        assert_eq!(passive_uuid(msg.as_bytes()), None, "{msg}");
+    }
+}

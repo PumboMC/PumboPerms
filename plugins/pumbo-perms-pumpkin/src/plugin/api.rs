@@ -1,39 +1,28 @@
-//! The parts of the Pumpkin plugin API this plugin uses, the same for Pumpkin
-//! 0.2.2, 0.2.1 and 0.2.0 (MC 26.3) and 0.1.0-dev (MC 26.2), and the conversion of replies
-//! into text components.
+//! The parts of the Pumpkin plugin API this plugin uses (API 0.2 of Pumpkin
+//! 0.3.0, Minecraft 26.4), and the conversion of replies into text components.
 
-pub use crate::papi::command::{Arg, ArgumentType, Command, CommandNode, CommandSender, ConsumedArgs, StringType};
-pub use crate::papi::command::{CommandError, CommandSuggestion, CommandSuggestions, SuggestionRequest};
-pub use crate::papi::command_wit::CommandSenderType;
-pub use crate::papi::commands::{CommandHandler, CommandSuggestionHandler};
-pub use crate::papi::common::{NamedColor, RgbColor};
-pub use crate::papi::events::{
-    EventData, EventHandler, EventPriority, PlayerChangeWorldEvent, PlayerCommandSendEvent, PlayerJoinEvent,
+pub use pumpkin_plugin_api::command::{
+    Arg, ArgumentType, Command, CommandNode, CommandSender, ConsumedArgs, StringType,
+};
+pub use pumpkin_plugin_api::command::{CommandError, CommandSuggestion, CommandSuggestions, SuggestionRequest};
+pub use pumpkin_plugin_api::command_wit::CommandSenderType;
+pub use pumpkin_plugin_api::commands::{CommandHandler, CommandSuggestionHandler};
+pub use pumpkin_plugin_api::common::{NamedColor, RgbColor};
+pub use pumpkin_plugin_api::events::{
+    EventHandler, EventPriority, EventRef, PlayerChangeWorldEvent, PlayerCommandPreprocessEvent, PlayerJoinEvent,
     PlayerLeaveEvent, PlayerPermissionCheckEvent,
 };
-pub use crate::papi::logging::{LogLevel, log};
-pub use crate::papi::permission::{Permission, PermissionDefault, PermissionLevel};
-pub use crate::papi::scheduler::SchedulerExt;
-pub use crate::papi::text::TextComponent;
-pub use crate::papi::uuid::Uuid;
-pub use crate::papi::{Context, Player, Plugin, PluginMetadata, Server, permissions};
+pub use pumpkin_plugin_api::logging::{LogLevel, log};
+pub use pumpkin_plugin_api::permission::{Permission, PermissionDefault, PermissionLevel};
+pub use pumpkin_plugin_api::text::TextComponent;
+pub use pumpkin_plugin_api::uuid::Uuid;
+pub use pumpkin_plugin_api::{Context, Player, Plugin, PluginMetadata, Server, ipc, permissions, scheduler};
 
 use pumbo_common::rich::{Click, Segment, Text};
 use pumbo_common::text::{Color, Named};
 
-/// Pumpkin release and Minecraft version of this build. One mc263 source builds
-/// for Pumpkin 0.2.2 and 0.2.1 (the same plugin API, so one file names both) and,
-/// with PUMBO_PUMPKIN=0.2.0 from build.sh, for 0.2.0.
-#[cfg(feature = "mc263")]
-const PUMPKIN: (&str, &str) = (
-    match option_env!("PUMBO_PUMPKIN") {
-        Some(v) => v,
-        None => "0.2.2 and 0.2.1",
-    },
-    "26.3",
-);
-#[cfg(feature = "mc262")]
-const PUMPKIN: (&str, &str) = ("0.1.0-dev", "26.2");
+/// Pumpkin release and Minecraft version of this build.
+const PUMPKIN: (&str, &str) = ("0.3.0", "26.4");
 
 pub fn api_label() -> String {
     format!("Pumpkin {} (Minecraft {})", PUMPKIN.0, PUMPKIN.1)
