@@ -565,8 +565,9 @@ dependencies = [
 [[package]]
 name = "pumbo-common"
 version = "0.2.5-beta"
-source = "git+https://github.com/PumboMC/PumboProx?rev=6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f#6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f"
+source = "git+https://github.com/PumboMC/PumboProx?rev=0c14ec742d66a198745d59708bc8982e903e5b0a#0c14ec742d66a198745d59708bc8982e903e5b0a"
 dependencies = [
+ "getrandom 0.4.3",
  "md-5",
  "rand_core 0.6.4",
  "redb",

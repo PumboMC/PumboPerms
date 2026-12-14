@@ -145,13 +145,13 @@ mod tests {
         assert_eq!(w.len(), 1);
     }
 
-    /// A switch of the staff limits that is not `true` or `false`, a section
-    /// that is not one and a misspelt switch leave the limits off, each with a
-    /// warning.
+    /// A switch of the staff limits written as `on` or `yes` turns its limit
+    /// on, and a section that is not one and a misspelt switch leave the limits
+    /// off, each with a warning.
     #[test]
     fn bad_limits_values_fall_back_to_off() {
         let (c, w) = config::load::<Config>("limits:\n  argument-permissions: on\n  require-group-membership: yes\n");
-        assert_eq!(c.limits, LimitsCfg::default());
+        assert!(c.limits.argument_permissions && c.limits.require_group_membership, "{:?}", c.limits);
         let mut named: Vec<String> = w.iter().filter_map(|w| w.option.clone()).collect();
         named.sort();
         assert_eq!(named, ["limits.argument-permissions", "limits.require-group-membership"], "{w:?}");

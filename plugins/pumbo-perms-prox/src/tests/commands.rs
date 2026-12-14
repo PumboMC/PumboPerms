@@ -75,14 +75,15 @@ fn template_messages_and_manifest() {
     let _ = std::fs::remove_file(dir.join("config.yml"));
 }
 
-/// A switch of the staff limits that is not `true` or `false`, a section that
-/// is not one and a misspelt switch leave the limits off, each with a warning.
+/// A switch of the staff limits written as `on` or `yes` turns its limit on,
+/// and a section that is not one and a misspelt switch leave the limits off,
+/// each with a warning.
 #[test]
 fn bad_limits_values_fall_back_to_off() {
     let off = pumbo_perms_core::config::LimitsCfg::default();
     let (cfg, w) =
         common_config::load::<setup::Config>("limits:\n  argument-permissions: on\n  require-group-membership: yes\n");
-    assert_eq!(cfg.limits, off);
+    assert!(cfg.limits.argument_permissions && cfg.limits.require_group_membership, "{:?}", cfg.limits);
     let mut named: Vec<String> = w.iter().filter_map(|w| w.option.clone()).collect();
     named.sort();
     assert_eq!(named, ["limits.argument-permissions", "limits.require-group-membership"], "{w:?}");
