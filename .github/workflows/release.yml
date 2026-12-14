@@ -69,9 +69,7 @@ jobs:
           # it loads on; the checkout starts clean, so there are no others.
           for f in "$src"/PumboPerms-*.wasm; do
             case ${f##*/} in
-              PumboPerms-26.3.wasm) pumpkin=0.2.1-and-0.2.2 ;;
-              PumboPerms-0.2.0.wasm) pumpkin=0.2.0 ;;
-              PumboPerms-26.2.wasm) pumpkin=0.1.0-dev ;;
+              PumboPerms-26.4.wasm) pumpkin=0.3.0 ;;
               *) echo "::error::no release name for ${f##*/}"; exit 1 ;;
             esac
             cp "$f" "$out/PumboPerms-v$v-for-Pumpkin-$pumpkin.wasm"

@@ -1,16 +1,18 @@
 # The live scenario (tools/perms-live.sh) on PumboProx and released Pumpkin
-# servers, on every pull request and every push to main: three setups, each on
-# four Pumpkin releases. Setups: proxy (PumboPerms on the proxy, servers without
-# PumboBridge), pumpkin (PumboPerms on a lone Pumpkin) and bridge (PumboPerms on the
-# proxy, PumboBridge and a passive PumboPerms on the servers). The proxy, its
+# servers: three setups, each on four Pumpkin releases. Setups: proxy
+# (PumboPerms on the proxy, servers without PumboBridge), pumpkin (PumboPerms on
+# a lone Pumpkin) and bridge (PumboPerms on the proxy, PumboBridge and a passive
+# PumboPerms on the servers). The proxy, its
 # test network script and the bots come from PumboProx, branch main;
 # PumboBridge and PumboBans from their main branches.
+# Started by hand only while the Pumpkin build is for Pumpkin 0.3.0 (before,
+# on every pull request and every push to main): the releases below, the bots
+# and PumboBridge and PumboBans are on Minecraft 26.3. The checks on Pumpkin
+# 0.3.0 are in docs/test-results.md.
 name: live
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
