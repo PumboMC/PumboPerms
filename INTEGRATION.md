@@ -53,7 +53,6 @@ With [PumpkinPIE](https://github.com/PumboMC/PumpkinPIE) on the server, PumboPer
 - PumpkinPIE is not a dependency. PumboPerms starts and works without it, and registers within 30 seconds after PumpkinPIE loads, also when PumpkinPIE is loaded again.
 - When another plugin registers `pumboperms` too, the one that registered last gets the requests, and PumpkinPIE does not say so. `/pie expansions` from the console or as an operator shows which plugin has the namespace.
 - Behind PumboProx with PumboPerms on the proxy, the values come from the proxy, as for `fill`.
-- PumpkinPIE exists for Pumpkin 0.2.1 and 0.2.2. With older Pumpkin releases nothing changes.
 
 ## On PumboProx
 

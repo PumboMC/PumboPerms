@@ -4,18 +4,15 @@
 > Download the files from [Releases](https://github.com/PumboMC/PumboPerms/releases/latest), or [build from source](#building).
 
 1. Put the file that matches your Pumpkin version into the server's `plugins/` folder, under the name from [Two builds](#two-builds).
-2. **Pumpkin's plugin sandbox.** PumboPerms needs `fs.read.data` and `fs.write.data`: it reads and writes only its own data folder and has no network access. Pumpkin asks about them in the console on the first start. On a hosting panel the server runs without a terminal, so Pumpkin cannot ask: it refuses them, keeps the refusal in `plugins/permission_cache.json`, and the plugin does not load, even after a restart. Approve them in `pumpkin.toml`:
+2. **Pumpkin's plugin sandbox.** PumboPerms needs `fs.read.data` and `fs.write.data`: it reads and writes only its own data folder and has no network access. Pumpkin asks about them in the console on the first start. On a hosting panel the server runs without a terminal, so Pumpkin cannot ask: it refuses them and the plugin does not load. Approve them in `pumpkin.toml`:
 
    ```toml
    [plugins.overrides.pumboperms]
    allowed_permissions = ["fs.read.data", "fs.write.data"]
    ```
 
-   This also overrides a refusal in the cache. Write the names with dots: the colon form from Pumpkin's examples never matches.
+   This also overrides a refusal kept in `plugins/permission_cache.json`. Write the names with dots.
 3. Start the server. The first start creates `plugins/data/pumboperms/config.yml` and `lang/en.yml` (the file of the language set in the config).
-
-> [!WARNING]
-> On Pumpkin 0.2.1 and 0.2.2 typing a plugin command in the server console can crash the server. This is a bug in Pumpkin. Until it is fixed, set `use_tty = false` in `[commands]` of `pumpkin.toml`. The console still takes commands, without Tab completion.
 
 Then create a group from the console (or as an operator) and give it permissions:
 
@@ -35,13 +32,9 @@ On PumboProx, put `pumbo-perms.wasm` into the proxy's `plugins/` folder and star
 | Build | File in the release | Keep it in `plugins/` as | Status |
 | --- | --- | --- | --- |
 | **PumboProx** (whole network) | `PumboPerms-v<version>-for-PumboProx.wasm` | `pumbo-perms.wasm`, on the proxy | Stable. One set of ranks for the whole network: set them with `/pp` on the proxy and they apply on every server right away, through [PumboBridge](https://github.com/PumboMC/PumboBridge). Imports the proxy's `permissions.yml` at the first start. |
-| **Pumpkin 0.2.1 and 0.2.2** (one server, Minecraft 26.3) | `PumboPerms-v<version>-for-Pumpkin-0.2.1-and-0.2.2.wasm` | `PumboPerms-26.3.wasm`, on the server | Stable. Ranks and permissions for that server. |
-| **Pumpkin 0.2.0** (one server, Minecraft 26.3) | `PumboPerms-v<version>-for-Pumpkin-0.2.0.wasm` | `PumboPerms-26.3.wasm`, on the server | Stable. Ranks and permissions for that server. |
-| **Pumpkin 0.1.0-dev** (one server, Minecraft 26.2) | `PumboPerms-v<version>-for-Pumpkin-0.1.0-dev.wasm` | `PumboPerms-26.2.wasm`, on the server | Stable. Ranks and permissions for that server. |
+| **Pumpkin 0.3.0** (one server, Minecraft 26.4) | `PumboPerms-v<version>-for-Pumpkin-0.3.0.wasm` | `PumboPerms-26.4.wasm`, on the server | Stable. Ranks and permissions for that server. |
 
-Pumpkin checks the plugin API strictly: a file only loads on the Pumpkin version it was built for. Pumpkin 0.2.2 has the plugin API of 0.2.1 and loads the same file. On Pumpkin 0.1.0-dev every player sees the whole command list in Tab; commands they lack are still refused.
-
-On Pumpkin 0.2.2 `/pp` has no Tab completion of player and group names: Pumpkin 0.2.2 crashes when a player asks a plugin for completions. It comes back with a PumboPerms update once Pumpkin ships [a fix](https://github.com/Pumpkin-MC/Pumpkin/pull/4149).
+Pumpkin checks the plugin API strictly: a file only loads on the Pumpkin version it was built for. Files for Pumpkin 0.2.2, 0.2.1, 0.2.0 and 0.1.0-dev are in PumboPerms 1.1.0 and earlier.
 
 When PumboPerms runs on the proxy, the proxy rules. A PumboPerms on a server behind it steps back within 10 seconds: it hands the permissions it set to PumboBridge, which writes the proxy's decisions from then on, and its `/pp` answers that the proxy manages the ranks. Its own data stays untouched. The export PumboBridge receives holds only the flag that the proxy rules, whatever the size of your database and whether PumboPerms on the proxy runs right now, so a server never takes over because the proxy's PumboPerms is restarting. Remove PumboPerms from the proxy and the one on the server takes over again.
 
@@ -67,7 +60,7 @@ max_memory_mb = 64
 
 ## Updating
 
-Save the new file in `plugins/` under the same name as the old one: `pumbo-perms.wasm` on PumboProx, `PumboPerms-26.3.wasm` or `PumboPerms-26.2.wasm` on Pumpkin. Keep the name, so the update overwrites the old file. On PumboProx two files with the id `pumbo-perms` stop the proxy at start with both names and "delete the older one". Your data folder stays.
+Save the new file in `plugins/` under the same name as the old one: `pumbo-perms.wasm` on PumboProx, `PumboPerms-26.4.wasm` on Pumpkin. Keep the name, so the update overwrites the old file. When the server moves to Pumpkin 0.3.0, delete the old `PumboPerms-26.3.wasm` or `PumboPerms-26.2.wasm`: Pumpkin 0.3.0 does not load it. On PumboProx two files with the id `pumbo-perms` stop the proxy at start with both names and "delete the older one". Your data folder stays.
 
 Coming from 0.1.2-beta, run `/pp export` first. The first start of the new version moves the import ledgers into `perms.redb` and raises its schema; 0.1.2-beta then refuses the file as newer than it understands. To go back, put the old file in place and import your export with `/pp import <file>` on a fresh `perms.redb`.
 
@@ -75,11 +68,11 @@ Update PumboBridge on your servers at the same time.
 
 ## Building
 
-You need [rustup](https://rustup.rs). The Rust version and the WebAssembly target are pinned in `rust-toolchain.toml`, and rustup installs them on the first build.
+You need [rustup](https://rustup.rs). The Rust version and the WebAssembly targets are pinned in `rust-toolchain.toml`, and rustup installs them on the first build.
 
 Cargo fetches the shared Pumbo libraries (`pumbo-common`, `pumbo-sdk`, `pumbo-contracts`) from the [PumboProx](https://github.com/PumboMC/PumboProx) repository on the first build.
 
-Pumpkin builds, every version (`dist/PumboPerms-26.3.wasm`, `dist/PumboPerms-0.2.0.wasm` and `dist/PumboPerms-26.2.wasm`):
+Pumpkin build (`dist/PumboPerms-26.4.wasm`, for Pumpkin 0.3.0):
 
 ```sh
 plugins/pumbo-perms-pumpkin/build.sh

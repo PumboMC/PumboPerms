@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/built%20with-Rust-orange?logo=rust" alt="Built with Rust">
   <img src="https://img.shields.io/badge/plugin-WebAssembly-654FF0?logo=webassembly&logoColor=white" alt="WebAssembly plugin">
-  <a href="https://github.com/Pumpkin-MC/Pumpkin"><img src="https://img.shields.io/badge/Pumpkin-0.2.2%20%7C%200.2.1%20%2826.3%29-F28C28" alt="Pumpkin 0.2.2 | 0.2.1 (26.3)"></a>
+  <a href="https://github.com/Pumpkin-MC/Pumpkin"><img src="https://img.shields.io/badge/Pumpkin-0.3.0%20%2826.4%29-F28C28" alt="Pumpkin 0.3.0 (26.4)"></a>
   <a href="https://github.com/PumboMC/PumboProx"><img src="https://img.shields.io/badge/PumboProx-supported-62B47A" alt="PumboProx: supported"></a>
   <img src="https://img.shields.io/badge/status-stable-brightgreen" alt="Status: stable">
 </p>
@@ -23,15 +23,11 @@ No code or parts was copied from [LuckPerms](https://github.com/LuckPerms/LuckPe
 
 ## Pumpkin versions
 
-Each file loads only on the Pumpkin releases it is listed for:
+The file loads only on the Pumpkin release it is listed for:
 
-- Pumpkin 0.2.1+26.3-26.51 and 0.2.2+26.3-26.60: `PumboPerms-v<version>-for-Pumpkin-0.2.1-and-0.2.2.wasm` from GitHub, or the file on the Pumpkin market
-- Pumpkin 0.2.0+26.3-26.51: `PumboPerms-v<version>-for-Pumpkin-0.2.0.wasm` from GitHub
-- Pumpkin 0.1.0-dev+26.2-26.45: `PumboPerms-v<version>-for-Pumpkin-0.1.0-dev.wasm` from GitHub
+- Pumpkin 0.3.0+26.4-26.70: `PumboPerms-v<version>-for-Pumpkin-0.3.0.wasm` from GitHub, or the file on the Pumpkin market
 
-The GitHub files are in the [latest release](https://github.com/PumboMC/PumboPerms/releases/latest).
-
-On Pumpkin 0.2.2 `/pp` has no Tab completion of player and group names: Pumpkin 0.2.2 crashes when a player asks a plugin for completions. It comes back with a PumboPerms update once Pumpkin ships [a fix](https://github.com/Pumpkin-MC/Pumpkin/pull/4149).
+The GitHub files are in the [latest release](https://github.com/PumboMC/PumboPerms/releases/latest). Files for Pumpkin 0.2.2, 0.2.1, 0.2.0 and 0.1.0-dev are in PumboPerms 1.1.0 and earlier.
 
 Installation: [three steps](docs/installation.md), with two lines for `pumpkin.toml` that hosting panels need.
 

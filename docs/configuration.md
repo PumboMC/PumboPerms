@@ -14,7 +14,7 @@ The config file is written on the first start, with a short comment on every opt
 | `log.notify` | `true` | both | Tell staff with `pumbo.perms.log.notify` about changes. |
 | `limits.argument-permissions` | `false` | both | Targets, arguments and contexts of `/pp` need their own nodes ([staff limits](commands.md#staff-limits)). Turn it on before staff who are not admins get `/pp`. `/pp reload` applies it. |
 | `limits.require-group-membership` | `false` | both | Staff give, take and edit only groups they are in. A new group has no members, so only the console can give it. `/pp reload` applies it. |
-| `provider.check-event` | `false` | Pumpkin | Also answer each of Pumpkin's permission checks. For testing only: on Pumpkin 0.2.0 and 0.1.0-dev it can hang the server. Needs a restart. |
+| `provider.check-event` | `false` | Pumpkin | Also answer each of Pumpkin's permission checks. For testing only: on Pumpkin 0.2.0 and 0.1.0-dev it can hang the server, and on 0.3.0 it has not been checked under load. Needs a restart. |
 | `provider.resend-commands` | `true` | Pumpkin | Send players their command list again after a change (not with `check-event: true`). |
 | `provider.refresh-seconds` | `5` | Pumpkin | How often PumboPerms checks expired nodes and the operator levels and worlds of online players. Commands, joins and calls from other plugins remove expired nodes at once. `/pp reload` changes it. |
 | `import.enabled` | `true` | both | Take over other permission sources at start (on PumboProx: `permissions.yml`). |

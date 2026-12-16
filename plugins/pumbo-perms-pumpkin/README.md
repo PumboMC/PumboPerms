@@ -13,7 +13,7 @@ PumboPerms is a permission and rank system for the [Pumpkin](https://github.com/
 - **Tracks**: ordered groups for `/pp promote` and `/pp demote`.
 - **Staff limits**: two switches, off by default, for staff who are not admins (see "Permissions").
 - **Log** of every change, notifications for staff, **JSON export and import**.
-- **Tab completion** for every subcommand, player, group, track and node, with the name of the next argument above the chat box (on Pumpkin 0.2.2 only the subcommand words, see "Compatibility").
+- **Tab completion** for every subcommand, player, group, track and node, with the name of the next argument above the chat box.
 - **Other plugins** can ask PumboPerms over Pumpkin's inter-plugin messages (also about offline players), and read its placeholders through PumpkinPIE.
 - English and Polish messages in the Pumbo look: "Pumbo" in orange, "Perms" and the command words in yellow, help pages with clicks and tooltips, and info views with labels, section headings, `true` in green and `false` in red.
 
@@ -37,7 +37,7 @@ The list also holds every permission of the Pumbo plugins (`pumbobans:ban`, `pum
 
 What this cannot do: a permission that nobody named anywhere (not built into Pumpkin, not in any group or user, not a Pumbo permission) is decided by Pumpkin alone. Wildcards inside a namespace (`minecraft:*`, `someplugin:*`) still reach such permissions, but not a wildcard that was left out as above: there Pumpkin's own default decides, so an operator may get such a permission even when PumboPerms says no. Pumbo plugins can ask PumboPerms directly instead (see "For other plugins").
 
-`provider.check-event: true` makes PumboPerms also answer Pumpkin's permission check event. **Do not use it on Pumpkin 0.2.0 or 0.1.0-dev**: there the server hangs when a plugin is hot-reloaded while players are online, and under a few hundred commands per second (every permission check then waits for the plugin, and Pumpkin runs out of threads). It is there for Pumpkin versions that fix this.
+`provider.check-event: true` makes PumboPerms also answer Pumpkin's permission check event. It is for testing: on Pumpkin 0.2.0 and 0.1.0-dev the server hung with it when a plugin was hot-reloaded while players were online, and under a few hundred commands per second (every permission check then waits for the plugin, and Pumpkin runs out of threads). On Pumpkin 0.3.0 a reload of the plugin with players online works; it has not been checked under load.
 
 Pumpkin 0.2.0 and 0.1.0-dev run `/tp`, `/xp`, `/banip` and `/pardonip` without any permission check (fixed in Pumpkin 0.2.1, Pumpkin #3801), also after `/execute ... run`. PumboPerms checks these four, typed directly or after any `run` of `/execute`, against the permission of their command (`minecraft:command.teleport`, `.experience`, `.banip`, `.pardonip`) and answers a player without it like an unknown command, as vanilla does. Tab completion still shows the four aliases to everyone, because Pumpkin builds that list; only running them is refused.
 
@@ -55,15 +55,9 @@ Measured on an Apple M4 Pro laptop with release builds of the plugin code; a VPS
 
 | File | Pumpkin | Minecraft |
 | --- | --- | --- |
-| `PumboPerms-26.3.wasm` | release `0.2.2+26.3-26.60` or `0.2.1+26.3-26.51` | 26.3 |
-| `PumboPerms-0.2.0.wasm` | release `0.2.0+26.3-26.51` | 26.3 |
-| `PumboPerms-26.2.wasm` | release `0.1.0-dev+26.2-26.45` | 26.2 |
+| `PumboPerms-26.4.wasm` | release `0.3.0+26.4-26.70` | 26.4 |
 
-Pumpkin checks the plugin API strictly: a file only loads on the server version it was built for. Pumpkin 0.2.2 has the plugin API of 0.2.1 and loads the same file.
-
-On Pumpkin 0.2.2 `/pp` has no Tab completion: Pumpkin 0.2.2 crashes when a player asks a plugin for completions, so PumboPerms offers none there and says so in the log at start. Players still get the subcommand words, but no players, groups or nodes. Tab completion comes back with a PumboPerms update once Pumpkin fixes this.
-
-On Pumpkin 0.1.0-dev every player sees the whole command list in Tab; commands they lack are still refused.
+Pumpkin checks the plugin API strictly: a file only loads on the server version it was built for. Files for Pumpkin 0.2.2, 0.2.1, 0.2.0 and 0.1.0-dev are in PumboPerms 1.1.0 and earlier.
 
 ## Installation
 
@@ -75,10 +69,8 @@ On Pumpkin 0.1.0-dev every player sees the whole command list in Tab; commands t
    allowed_permissions = ["fs.read.data", "fs.write.data"]
    ```
 
-   Without this, Pumpkin asks in the console on the first start. On a hosting panel there is no terminal to answer, so Pumpkin refuses the permissions and keeps the refusal in `plugins/permission_cache.json`: the plugin does not load, even after a restart. The override also wins over that cached refusal. Write the names with dots: the colon form from Pumpkin's examples never matches.
+   Without this, Pumpkin asks in the console on the first start. On a hosting panel there is no terminal to answer, so Pumpkin refuses the permissions and the plugin does not load. The override also wins over a refusal kept in `plugins/permission_cache.json`. Write the names with dots.
 3. Start the server. PumboPerms writes `plugins/data/pumboperms/config.yml` and `lang/en.yml` (the file of the `language` you set), and keeps its data in `plugins/data/pumboperms/perms.redb`.
-
-On Pumpkin 0.2.1 and 0.2.2 typing a plugin command in the server console can crash the server; this is a bug in Pumpkin. Until it is fixed, set `use_tty = false` in `[commands]` of `pumpkin.toml`. The console still takes commands, without Tab completion.
 
 Then create groups from the console (or as an operator of level 3) and give them permissions:
 
@@ -93,18 +85,18 @@ Then create groups from the console (or as an operator of level 3) and give them
 
 ## Updating
 
-Replace the file with the new one of the same name (`PumboPerms-26.3.wasm` or `PumboPerms-26.2.wasm`) and restart the server. The GitHub release has the version in the file name (`PumboPerms-v<version>-for-Pumpkin-0.2.1-and-0.2.2.wasm`); rename it. Keep the name, so the update overwrites the old file instead of adding a second PumboPerms next to it. `plugins/data/pumboperms/` stays.
+Replace the file with the new one of the same name (`PumboPerms-26.4.wasm`) and restart the server. The GitHub release has the version in the file name (`PumboPerms-v<version>-for-Pumpkin-0.3.0.wasm`); rename it. Keep the name, so the update overwrites the old file instead of adding a second PumboPerms next to it. `plugins/data/pumboperms/` stays. When the server moves to Pumpkin 0.3.0, delete the old `PumboPerms-26.3.wasm` or `PumboPerms-26.2.wasm`: Pumpkin 0.3.0 does not load it.
 
 Coming from 0.1.2-beta, run `/pp export` first. The first start of the new version moves the import ledgers (`imports/<source>.json`, renamed to `.json.migrated`) into `perms.redb` and raises its schema to 2; 0.1.2-beta then refuses that file as newer than it understands. To go back, put the old file in place and import the export with `/pp import <file>` on a fresh `perms.redb`.
 
 ## Building
 
 ```sh
-./build.sh          # dist/PumboPerms-26.3.wasm, dist/PumboPerms-0.2.0.wasm and dist/PumboPerms-26.2.wasm
+./build.sh          # dist/PumboPerms-26.4.wasm (at the workspace root)
 cargo test -p pumbo-perms-core -p pumbo-perms-pumpkin
 ```
 
-Rust comes from `rust-toolchain.toml` at the workspace root: rustup installs that version and the `wasm32-wasip2` target on the first build.
+Rust comes from `rust-toolchain.toml` at the workspace root: rustup installs that version and the `wasm32-wasip3` target on the first build.
 
 ## Commands
 
@@ -238,7 +230,7 @@ Groups, users and tracks are not in this file: they are managed with `/pp` and s
 
 After an update, `config.yml` and `lang/<code>.yml` follow the new version when nobody changed them since PumboPerms wrote them; PumboPerms keeps a copy of what it wrote in `.generated/` next to each file. An untouched `config.yml` whose built-in values changed stays as it is, and the log names the options that keep the previous defaults, so no value in force changes by itself. A changed file stays as it is, and the log names the options or texts it lacks and the texts that still have the previous built-in wording (remove those keys to get the new ones). A deleted file comes back. A file from before `.generated/` existed counts as untouched when a released version wrote it and nobody changed it; any other such file stays as it is, and PumboPerms compares it with this version from then on. An edited `lang/<code>.yml` that still has the old `target-user: "{0}"` shows no UUID in replies about a player: delete that line, or write `"{0} &8({1})&r"`.
 
-`provider.check-event`: PumboPerms gives every online player the permissions it decides as Pumpkin permission attachments. That is all Pumpkin needs, and Pumpkin never has to call PumboPerms while it checks a permission. With `check-event: true` PumboPerms also answers each of Pumpkin's permission checks itself (also for permissions nobody listed). Do not use it on Pumpkin 0.2.0 or 0.1.0-dev: the server hangs when a plugin registers commands while players are online (plugin hot reload) and under many checks at once (several hundred commands per second). It is meant for testing and changes only after a restart. In this mode command lists are not sent again after a change: the resend makes Pumpkin check every command through the same event, from inside a call of this plugin, and on 0.2.0 that hangs the server now and then for good.
+`provider.check-event`: PumboPerms gives every online player the permissions it decides as Pumpkin permission attachments. That is all Pumpkin needs, and Pumpkin never has to call PumboPerms while it checks a permission. With `check-event: true` PumboPerms also answers each of Pumpkin's permission checks itself (also for permissions nobody listed). On Pumpkin 0.2.0 and 0.1.0-dev the server hung with it when a plugin registered commands while players were online (plugin hot reload) and under many checks at once (several hundred commands per second); on Pumpkin 0.3.0 a reload with players online works, and load has not been checked. It is meant for testing and changes only after a restart. In this mode command lists are not sent again after a change: the resend makes Pumpkin check every command through the same event, from inside a call of this plugin, and on 0.2.0 that hangs the server now and then for good.
 
 ## For other plugins
 
@@ -268,7 +260,7 @@ Send JSON to the plugin `pumboperms` with Pumpkin's inter-plugin call (`ipc::sen
 
 Unknown placeholders stay in the text as they are.
 
-With [PumpkinPIE](https://github.com/PumboMC/PumpkinPIE) on the server (Pumpkin 0.2.1 and 0.2.2), PumboPerms registers these placeholders under `pumboperms`, so every plugin that reads placeholders from PumpkinPIE gets them, with a change made with `/pp` showing at once. Behind PumboProx the values come from the proxy. See [INTEGRATION.md](../../INTEGRATION.md#through-pumpkinpie).
+With [PumpkinPIE](https://github.com/PumboMC/PumpkinPIE) on the server, PumboPerms registers these placeholders under `pumboperms`, so every plugin that reads placeholders from PumpkinPIE gets them, with a change made with `/pp` showing at once. Behind PumboProx the values come from the proxy. See [INTEGRATION.md](../../INTEGRATION.md#through-pumpkinpie).
 
 ## License
 
