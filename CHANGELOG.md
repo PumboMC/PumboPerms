@@ -8,6 +8,7 @@ All notable changes to PumboPerms, one section per release. The format follows [
 
 - Runs on Pumpkin 0.3.0 (Minecraft 26.4); files for older Pumpkin releases stay in 1.1.0 and earlier.
 - Tab completes player, group, track and node names again, on newer Pumpkin releases too.
+- A staff limit switch written as `on` or `yes` in `config.yml` turns the limit on; before, it was left off with a warning.
 
 ## [1.1.0] - 2026-11-22
 
