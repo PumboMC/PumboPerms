@@ -7,7 +7,7 @@ All notable changes to PumboPerms, one section per release. The format follows [
 ### Changed
 
 - Runs on Pumpkin 0.3.0 (Minecraft 26.4); files for older Pumpkin releases stay in 1.1.0 and earlier.
-- Tab completes player, group, track and node names again.
+- Tab completes player, group, track and node names again, on newer Pumpkin releases too.
 
 ## [1.1.0] - 2026-11-22
 

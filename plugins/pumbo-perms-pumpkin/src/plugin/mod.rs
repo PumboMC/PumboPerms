@@ -133,18 +133,12 @@ impl Plugin for PumboPerms {
         // Commands first: registering a command while players are online makes
         // Pumpkin check permissions, which must not reach this plugin's check
         // handler during its own load.
-        // Each name is a whole command: Pumpkin 0.2.0 suggests nothing right
-        // after an alias, which it registers as a redirect.
-        let pumpkin = context.get_server().get_sys_info().pumpkin_version;
-        let why = crate::suggest::no_tab_completion(&pumpkin);
-        if let Some(why) = why {
-            api::warn(&format!("PumboPerms: no tab completion on Pumpkin {pumpkin}, {why}"));
-        }
-        let suggest = why.is_none();
+        // Each name is a whole command, so Tab completes right after an alias
+        // as well as after the full name.
         for name in std::iter::once(PLUGIN_NAME.to_string()).chain(aliases) {
             let mut command = Command::new(&[name], "PumboPerms: permissions, groups and ranks");
             for node in &tree {
-                command = command.then(commands::node(node, &mut Vec::new(), suggest));
+                command = command.then(commands::node(node, &mut Vec::new()));
             }
             context.register_command(command.execute(commands::Pp { path: Vec::new() }), command_node.clone()).await;
         }
