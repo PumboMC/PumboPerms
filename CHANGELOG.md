@@ -4,6 +4,8 @@ All notable changes to PumboPerms, one section per release. The format follows [
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-17
+
 ### Changed
 
 - Runs on Pumpkin 0.3.0 (Minecraft 26.4); files for older Pumpkin releases stay in 1.1.0 and earlier.
@@ -111,7 +113,8 @@ No changes in PumboPerms; built with the shared library of 0.1.1-beta.
 
 First public beta.
 
-[Unreleased]: https://github.com/PumboMC/PumboPerms/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/PumboMC/PumboPerms/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/PumboMC/PumboPerms/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/PumboMC/PumboPerms/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/PumboMC/PumboPerms/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/PumboMC/PumboPerms/compare/v1.0.0...v1.0.1
