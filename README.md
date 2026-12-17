@@ -21,13 +21,6 @@ No code or parts was copied from [LuckPerms](https://github.com/LuckPerms/LuckPe
   <img src="assets/screens/help.png" alt="/pp help">
 </p>
 
-## Pumpkin versions
-
-The file loads only on the Pumpkin release it is listed for:
-
-- Pumpkin 0.3.0+26.4-26.70: `PumboPerms-v<version>-for-Pumpkin-0.3.0.wasm` from GitHub, or the file on the Pumpkin market
-
-The GitHub files are in the [latest release](https://github.com/PumboMC/PumboPerms/releases/latest). Files for Pumpkin 0.2.2, 0.2.1, 0.2.0 and 0.1.0-dev are in PumboPerms 1.1.0 and earlier.
 
 Installation: [three steps](docs/installation.md), with two lines for `pumpkin.toml` that hosting panels need.
 
