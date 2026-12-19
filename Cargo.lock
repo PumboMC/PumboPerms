@@ -569,6 +569,14 @@ dependencies = [
 [[package]]
 name = "pumbo-contracts"
 version = "0.2.5-beta"
+source = "git+https://github.com/PumboMC/PumboProx?rev=67d0601b3f23449fe4c8a17ee8577bd3584f1dc7#67d0601b3f23449fe4c8a17ee8577bd3584f1dc7"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "pumbo-contracts"
+version = "0.2.5-beta"
 source = "git+https://github.com/PumboMC/PumboProx?rev=6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f#6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f"
 dependencies = [
  "serde",
@@ -580,7 +588,7 @@ version = "2.0.0"
 dependencies = [
  "proptest",
  "pumbo-common",
- "pumbo-contracts",
+ "pumbo-contracts 0.2.5-beta (git+https://github.com/PumboMC/PumboProx?rev=6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f)",
  "serde",
  "serde_json",
 ]
@@ -590,7 +598,7 @@ name = "pumbo-perms-prox"
 version = "2.0.0"
 dependencies = [
  "pumbo-common",
- "pumbo-contracts",
+ "pumbo-contracts 0.2.5-beta (git+https://github.com/PumboMC/PumboProx?rev=6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f)",
  "pumbo-perms-core",
  "pumbo-sdk",
  "serde",
@@ -611,11 +619,11 @@ dependencies = [
 [[package]]
 name = "pumbo-sdk"
 version = "0.2.5-beta"
-source = "git+https://github.com/PumboMC/PumboProx?rev=6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f#6f7c34cb0d76de51a3acd1e92cf2a1b37b68095f"
+source = "git+https://github.com/PumboMC/PumboProx?rev=67d0601b3f23449fe4c8a17ee8577bd3584f1dc7#67d0601b3f23449fe4c8a17ee8577bd3584f1dc7"
 dependencies = [
  "ciborium",
  "futures",
- "pumbo-contracts",
+ "pumbo-contracts 0.2.5-beta (git+https://github.com/PumboMC/PumboProx?rev=67d0601b3f23449fe4c8a17ee8577bd3584f1dc7)",
  "schemars",
  "serde",
  "serde-saphyr",
