@@ -11,6 +11,7 @@ All notable changes to PumboPerms, one section per release. The format follows [
 ### Changed
 
 - On Pumpkin, `*` automatically covers the permissions of every loaded plugin.
+- With `limits.argument-permissions: true`, Tab in `permission set` and `unset` offers only the permissions the sender may change.
 
 ### Fixed
 

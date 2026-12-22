@@ -135,3 +135,52 @@ fn registered_nodes_complete_only_for_those_who_may_use_them() {
     assert!(tab(&mut e, &p, "user Steve permission check regions:").is_empty(), "each command has its own right");
     assert!(tab(&mut e, &p, "group default permission set regions:").is_empty());
 }
+
+/// A player who may set and check permissions, with `argument-permissions` on.
+fn limited(e: &mut Engine) -> Who {
+    for right in ["user.permission.set", "user.permission.unset", "user.permission.check", "group.permission.set"] {
+        console(e, &format!("user Steve permission set pumbo.perms.{right}"));
+    }
+    e.cfg.limits.argument_permissions = true;
+    steve()
+}
+
+#[test]
+fn staff_limits_leave_only_the_nodes_the_sender_may_pass() {
+    let mut e = engine();
+    e.registered = ["regions:region.claim", "regions:region.info", "regions:bypass"].map(String::from).into();
+    let p = limited(&mut e);
+    console(&mut e, "user Steve permission set pumbo.perms.user.permission.set.regions:region.*");
+    console(&mut e, "user Steve permission set pumbo.perms.user.permission.set.regions:region.info false");
+    console(&mut e, "user Steve permission set pumbo.perms.user.permission.set.pumbo.bans.ban");
+    for (sub, want) in [("set", vec!["regions:region.claim"]), ("settemp", vec!["regions:region.claim"])] {
+        assert_eq!(tab(&mut e, &p, &format!("user Steve permission {sub} regions:")), want);
+    }
+    for line in ["user Steve permission unset", "user Steve permission unsettemp", "group default permission set"] {
+        assert!(tab(&mut e, &p, &format!("{line} regions:")).is_empty(), "{line} has its own right");
+    }
+    // Pumpkin's spelling of the same node.
+    assert_eq!(tab(&mut e, &p, "user Steve permission set pumbobans:ban"), ["pumbobans:ban"]);
+    // Tab offers what the command takes.
+    for right in ["modify.user.self", "usecontext.global"] {
+        console(&mut e, &format!("user Steve permission set pumbo.perms.{right}"));
+    }
+    assert!(run_as(&mut e, &p, "user Steve permission set regions:region.claim", 0).contains("Set"));
+    let refused = run_as(&mut e, &p, "user Steve permission set regions:bypass", 0);
+    assert!(refused.contains("Not allowed without pumbo.perms.user.permission.set.regions:bypass."), "{refused}");
+    // A check changes nothing, the console has no limits, and off means off.
+    assert_eq!(tab(&mut e, &p, "user Steve permission check regions:").len(), 3);
+    assert_eq!(tab(&mut e, &Who::console(), "user Steve permission set regions:").len(), 3);
+    e.cfg.limits.argument_permissions = false;
+    assert_eq!(tab(&mut e, &p, "user Steve permission set regions:").len(), 3);
+}
+
+/// The list is cut to 100 after the filter, not before it.
+#[test]
+fn staff_limits_find_a_node_at_the_end_of_a_long_list() {
+    let mut e = engine();
+    e.registered = (0..500).map(|n| format!("regions:info.n{n:03}")).collect();
+    let p = limited(&mut e);
+    console(&mut e, "user Steve permission set pumbo.perms.user.permission.set.regions:info.n499");
+    assert_eq!(tab(&mut e, &p, "user Steve permission set regions:"), ["regions:info.n499"]);
+}

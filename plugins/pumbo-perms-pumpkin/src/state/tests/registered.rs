@@ -105,6 +105,17 @@ fn too_long_a_list_is_cut_with_one_warning() {
     assert_eq!(rt.logs.iter().filter(|(_, l)| l.contains("8000 permissions")).count(), 1, "{:?}", rt.logs);
 }
 
+fn grant(rt: &mut Rt, uuid: &str, node: &str) {
+    rt.engine.perms.edit_user(uuid, "", |d| {
+        d.set_permission(pumbo_perms_core::model::PermNode {
+            node: node.into(),
+            value: true,
+            context: pumbo_perms_core::context::Contexts::global(),
+            expiry: None,
+        })
+    });
+}
+
 /// 100 players online, one in five with `*`, and 8000 registered nodes, the
 /// most that are kept: the list read again, and a change of it.
 #[test]
@@ -114,14 +125,7 @@ fn registered_scale() {
     rt.ready = true;
     let online: Vec<String> = (0..100).map(|k| format!("00000000-0000-4000-9000-{k:012}")).collect();
     for (k, uuid) in online.iter().enumerate() {
-        rt.engine.perms.edit_user(uuid, "", |d| {
-            d.set_permission(pumbo_perms_core::model::PermNode {
-                node: if k % 5 == 0 { "*" } else { "minecraft:command.give" }.into(),
-                value: true,
-                context: pumbo_perms_core::context::Contexts::global(),
-                expiry: None,
-            })
-        });
+        grant(&mut rt, uuid, if k % 5 == 0 { "*" } else { "minecraft:command.give" });
         let plans = rt.join(uuid, steve(), 0);
         rt.applied(plans);
     }
@@ -146,6 +150,17 @@ fn registered_scale() {
     let who = pumbo_perms_core::command::Who::console();
     let args = ["user", "P1", "permission", "set", "regions:info.n79"].map(String::from);
     timed("Tab", &mut || assert!(!pumbo_perms_core::command::complete(&mut rt.engine, &who, &args, &[], 0).is_empty()));
+    // Staff limits on, and not one of the 8000 may be passed.
+    rt.engine.cfg.limits.argument_permissions = true;
+    let mod_ = pumbo_perms_core::command::Who::player("P1", &online[1], 0, "world");
+    for right in ["set", "set.minecraft:command.give"] {
+        grant(&mut rt, &online[1], &format!("pumbo.perms.user.permission.{right}"));
+    }
+    let args = ["user", "P1", "permission", "set", "regions:"].map(String::from);
+    let limited = timed("Tab with staff limits", &mut || {
+        assert!(pumbo_perms_core::command::complete(&mut rt.engine, &mod_, &args, &[], 0).is_empty());
+    });
     let ms = std::time::Duration::from_millis;
+    assert!(limited < ms(50), "{limited:?}");
     assert!(same < ms(20) && first < ms(1000) && one < ms(1000), "{first:?} {same:?} {one:?}");
 }

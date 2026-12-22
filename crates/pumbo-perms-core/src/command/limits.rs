@@ -12,6 +12,7 @@ use pumbo_common::text::Args;
 
 use crate::context::{self, Contexts, Query};
 use crate::engine::Engine;
+use crate::node;
 use crate::ui::{self, Text, value};
 
 use super::edit::in_context;
@@ -122,6 +123,17 @@ fn missing_nodes(e: &mut Engine, who: &Who, asked: &Asked, c: &Change<'_>, now: 
         }
     }
     nodes.into_iter().map(value).collect()
+}
+
+/// Whether the limits let the sender pass `node` as the argument of a change
+/// with `action`, for Tab completion.
+pub(super) fn may_pass(e: &mut Engine, who: &Who, action: &str, node: &str, now: u64) -> bool {
+    if who.uuid.is_none() || !e.cfg.limits.argument_permissions {
+        return true;
+    }
+    let Ok(node) = node::normalize(node) else { return false };
+    let c = Change { argument: Some(node), ..Change::default() };
+    missing_nodes(e, who, &Asked(permission(PLUGIN, action)), &c, now).is_empty()
 }
 
 /// With `require-group-membership` on, the sender inherits each group where

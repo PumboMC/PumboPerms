@@ -8,7 +8,7 @@ use crate::engine::Engine;
 use crate::perms::KnownName;
 
 use super::help::{GENERAL, GROUP_ONLY, HOLDER, TRACK, USER_ONLY, node_of, rights};
-use super::limits::LIMIT_NODES;
+use super::limits::{self, LIMIT_NODES};
 use super::target::user_arg;
 use super::{ACTIONS, PLUGIN, Who, allowed, subcommand, switched_off};
 
@@ -28,14 +28,13 @@ pub(super) fn rows() -> Vec<(String, String)> {
     rows
 }
 
-/// Every usage line below the root the sender may use: the help tables with
-/// the help's own rights filter.
-fn usage_lines(e: &mut Engine, who: &Who, now: u64) -> Vec<String> {
+/// The [`rows`] the sender may use, by the help's own rights filter, and `help`.
+fn usage_lines(e: &mut Engine, who: &Who, now: u64) -> Vec<(String, String)> {
     let may = rights(e, who, now);
-    let mut lines = vec!["help".to_string()];
+    let mut lines = vec![("help".to_string(), String::new())];
     for (usage, action) in rows() {
         if may(&node_of(&action)) && !switched_off(e, usage.split(' ').next().unwrap_or_default()) {
-            lines.push(usage);
+            lines.push((usage, action));
         }
     }
     lines
@@ -116,27 +115,28 @@ fn next_words<'a>(pattern: &[&'a str], typed: &[String]) -> Vec<&'a str> {
 
 /// Completions for the last argument from the usage lines the sender may
 /// use; online players by [`user_arg`]. Players, groups and tracks only with
-/// the `info` right of their kind.
+/// the `info` right of their kind, nodes of a change only where the staff
+/// limits let the sender pass them.
 pub fn complete(e: &mut Engine, who: &Who, args: &[String], online: &[KnownName], now: u64) -> Vec<String> {
     let typed = args.last().map(|s| s.to_lowercase()).unwrap_or_default();
     let before = args.get(..args.len().saturating_sub(1)).unwrap_or(&[]);
     let lines = usage_lines(e, who, now);
     let [users, groups, tracks] = ["user", "group", "track"].map(|k| allowed(e, who, &format!("{k}.info"), now));
-    let e = &*e;
+    let data = &*e;
     let values = |slot: &str, first: &str| -> Vec<String> {
         match (slot, first) {
             ("player", _) if users => online.iter().map(|k| user_arg(&k.uuid, &k.name)).collect(),
             ("group", _) | ("name", "group" | "deletegroup") if groups => {
-                e.perms.groups().map(|g| g.name.clone()).collect()
+                data.perms.groups().map(|g| g.name.clone()).collect()
             }
             ("track", _) | ("name", "track" | "deletetrack") if tracks => {
-                e.perms.tracks().map(|t| t.name.clone()).collect()
+                data.perms.tracks().map(|t| t.name.clone()).collect()
             }
             ("node", _) => {
                 let catalog = COMMAND_NODES.iter().chain(PUMBO_NODES).map(|n| n.to_string());
                 let limits = LIMIT_NODES.iter().map(|(n, _)| n.to_string());
-                let registered = e.registered.iter().map(|n| n.to_lowercase());
-                let named = e.perms.all_nodes().iter().cloned();
+                let registered = data.registered.iter().map(|n| n.to_lowercase());
+                let named = data.perms.all_nodes().iter().cloned();
                 named.chain(catalog).chain(own_nodes()).chain(limits).chain(registered).collect()
             }
             ("true|false", _) => vec!["true".into(), "false".into()],
@@ -145,12 +145,20 @@ pub fn complete(e: &mut Engine, who: &Who, args: &[String], online: &[KnownName]
         }
     };
     let mut options: Vec<String> = Vec::new();
-    for line in &lines {
+    let mut change: Option<&str> = None;
+    for (line, action) in &lines {
         let pattern: Vec<&str> = line.split(' ').collect();
         let first = pattern.first().copied().unwrap_or_default();
         for p in next_words(&pattern, before) {
             match p.strip_prefix('<').or_else(|| p.strip_prefix('[')) {
-                Some(slot) => options.extend(values(slot.trim_end_matches(['>', ']']), first)),
+                Some(slot) => {
+                    let slot = slot.trim_end_matches(['>', ']']);
+                    if slot == "node" && (action.ends_with(".permission.set") || action.ends_with(".permission.unset"))
+                    {
+                        change = Some(action);
+                    }
+                    options.extend(values(slot, first));
+                }
                 None => options.extend(p.split('|').map(String::from)),
             }
         }
@@ -158,6 +166,9 @@ pub fn complete(e: &mut Engine, who: &Who, args: &[String], online: &[KnownName]
     options.retain(|o| o.to_lowercase().starts_with(&typed));
     options.sort();
     options.dedup();
+    if let Some(action) = change.filter(|_| e.cfg.limits.argument_permissions) {
+        return options.into_iter().filter(|n| limits::may_pass(e, who, action, n, now)).take(100).collect();
+    }
     options.truncate(100);
     options
 }
