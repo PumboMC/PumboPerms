@@ -114,3 +114,24 @@ fn completion_skips_a_left_out_choice() {
     assert!(tab(&mut e, &con, "user Steve permission settemp fly true 1h ").contains(&"server=".to_string()));
     assert!(tab(&mut e, &con, "user Steve permission settemp fly ").contains(&"true".to_string()));
 }
+
+#[test]
+fn registered_nodes_complete_only_for_those_who_may_use_them() {
+    let mut e = engine();
+    e.registered = ["regions:region.claim", "RegionMap:use"].map(String::from).into();
+    let line = "user Steve permission set regions:";
+    assert_eq!(tab(&mut e, &Who::console(), line), ["regions:region.claim"]);
+    assert_eq!(tab(&mut e, &Who::console(), "group default permission check regionm"), ["regionmap:use"]);
+    // A player without the right to the command gets no node, whatever they type.
+    let p = steve();
+    for sub in ["set", "settemp", "unset", "unsettemp", "check"] {
+        for holder in ["user Steve", "group default"] {
+            let got = tab(&mut e, &p, &format!("{holder} permission {sub} "));
+            assert!(got.is_empty(), "{holder} {sub}: {got:?}");
+        }
+    }
+    console(&mut e, "user Steve permission set pumbo.perms.user.permission.set");
+    assert_eq!(tab(&mut e, &p, line), ["regions:region.claim"]);
+    assert!(tab(&mut e, &p, "user Steve permission check regions:").is_empty(), "each command has its own right");
+    assert!(tab(&mut e, &p, "group default permission set regions:").is_empty());
+}

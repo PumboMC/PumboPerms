@@ -65,6 +65,11 @@ pub fn uuid_string(id: &Uuid) -> String {
     id.to_string()
 }
 
+/// Every node in Pumpkin's registry, its own and those of the plugins loaded now.
+pub fn registered_nodes(server: &Server) -> Vec<String> {
+    server.get_all_permissions().into_iter().map(|p| p.node).collect()
+}
+
 pub fn parse_uuid(s: &str) -> Option<Uuid> {
     let id = pumbo_common::id::Uuid::parse(s)?;
     let (high, low) = id.high_low();

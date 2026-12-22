@@ -180,7 +180,7 @@ fn host_and_core_agree() {
         .map(|n| n.to_string())
         .collect();
     let mut catalog = Catalog::pumpkin();
-    catalog.refresh(&e.perms, pumbo_perms_core::command::own_nodes().iter().map(|n| node::host_form(n)));
+    catalog.refresh(&e, pumbo_perms_core::command::own_nodes().iter().map(|n| node::host_form(n)));
     let mut nodes: Vec<String> = catalog.nodes().iter().filter(|n| !node::is_wildcard(n)).cloned().collect();
     nodes.extend(
         ["pumbobans:ban", "pumbobans:exempt.ban", "pumbobans:limit.helper", "pumbobans:notify"].map(String::from),

@@ -244,7 +244,14 @@ pub async fn tick(server: Server) {
     } else {
         None
     };
-    let result = state::with(|rt| rt.import_pass(answers, fallback, now));
+    // The first pass plans everyone, with the plugins that loaded after this one.
+    let nodes = if ready { Vec::new() } else { api::registered_nodes(&server) };
+    let result = state::with(|rt| {
+        if !ready {
+            rt.register(nodes);
+        }
+        rt.import_pass(answers, fallback, now)
+    });
     state::flush_logs();
     let Some((first, plans, resend)) = result else { return };
     if first {

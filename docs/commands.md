@@ -59,7 +59,7 @@ On Pumpkin the permissions are registered as `pumboperms:<name>` (the same node)
 
 ## Tab completion
 
-On both platforms Tab completes players, groups and tracks only for those with the `info` right of their kind (`pumbo.perms.user.info`, `group.info`, `track.info`). Where a permission node goes, it lists the nodes in your data, Pumpkin's commands, the nodes of the Pumbo plugins and those of PumboPerms; context keys (`server=`) come only where the command takes a context.
+On both platforms Tab completes players, groups and tracks only for those with the `info` right of their kind (`pumbo.perms.user.info`, `group.info`, `track.info`). Where a permission node goes, it lists the nodes in your data, Pumpkin's commands, the nodes of the Pumbo plugins and those of PumboPerms, on Pumpkin also the permissions of every other plugin on the server; context keys (`server=`) come only where the command takes a context.
 
 On PumboProx, PumboPerms answers Tab itself through the proxy's plugin suggestions: after `/pp` it offers the subcommands you may use, and on every level after that only the words you may use.
 

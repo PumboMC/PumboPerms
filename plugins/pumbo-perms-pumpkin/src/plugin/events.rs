@@ -31,8 +31,13 @@ pub async fn track(server: &Server, player: &Player) {
         world: player.get_world().get_name(),
         op_level: api::level_of(player.get_permission_level()),
     };
+    let nodes = api::registered_nodes(server);
     let now = now_ms();
-    let result = state::with(|rt| (rt.join(&uuid, online, now), rt.resend()));
+    let result = state::with(|rt| {
+        let listed = rt.register(nodes);
+        let plans = rt.join(&uuid, online, now);
+        (if listed { rt.plan_all(now) } else { plans }, rt.resend())
+    });
     state::flush_logs();
     if let Some((plans, resend)) = result {
         push::apply_plans(server, Some(player), plans, resend).await;
@@ -83,7 +88,7 @@ impl EventHandler<PlayerChangeWorldEvent> for ChangeWorld {
 }
 
 /// Every `refresh-seconds`: expired nodes, changed operator levels and
-/// worlds. Every second: PumpkinPIE, when a message to it is due.
+/// worlds, and the nodes in Pumpkin's registry. Every second: PumpkinPIE, when a message to it is due.
 pub async fn tick(server: Server) {
     super::pie::tick(now_ms()).await;
     if !state::with(|rt| rt.refresh_due(now_ms())).unwrap_or(false) {
@@ -94,8 +99,13 @@ pub async fn tick(server: Server) {
         .iter()
         .map(|p| (api::uuid_string(&p.get_id()), api::level_of(p.get_permission_level()), p.get_world().get_name()))
         .collect();
+    let nodes = api::registered_nodes(&server);
     let now = now_ms();
-    let result = state::with(|rt| (rt.refresh(&players, now), rt.resend()));
+    let result = state::with(|rt| {
+        let listed = rt.register(nodes);
+        let plans = rt.refresh(&players, now);
+        (if listed { rt.plan_all(now) } else { plans }, rt.resend())
+    });
     state::flush_logs();
     if let Some((plans, resend)) = result {
         push::apply_plans(&server, None, plans, resend).await;

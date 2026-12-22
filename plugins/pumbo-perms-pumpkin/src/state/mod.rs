@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use pumbo_common::lang::Lang;
 use pumbo_common::store::DbLock;
 use pumbo_perms_core::engine::Engine;
-use pumbo_perms_core::host::{Catalog, Op};
+use pumbo_perms_core::host::{self, Catalog, Op};
 
 use crate::config::Config;
 
@@ -203,7 +203,9 @@ impl Rt {
             Ok((lock, engine)) => {
                 self.lock = Some(lock);
                 self.lock_refreshed = now;
+                let registered = std::mem::take(&mut self.engine.registered);
                 self.engine = engine;
+                self.engine.registered = registered;
                 for (uuid, o) in &self.online {
                     // As at a join; a name that is not saved is saved at the next one.
                     let _ = self.engine.seen(uuid, &o.name, false, now);
@@ -248,7 +250,7 @@ impl Rt {
     /// Returns whether the list changed.
     pub fn refresh_catalog(&mut self) -> bool {
         let Some(store) = self.engine.store() else {
-            return self.catalog.refresh(&self.engine.perms, own_host_nodes());
+            return self.catalog.refresh(&self.engine, own_host_nodes());
         };
         if self.stored.is_none() {
             match store.host_nodes() {
@@ -259,8 +261,7 @@ impl Rt {
         // Unread list: empty for this refresh only, read again next time.
         let mut once = BTreeSet::new();
         let stored = self.stored.as_mut().unwrap_or(&mut once);
-        let changed =
-            self.catalog.refresh(&self.engine.perms, own_host_nodes().into_iter().chain(stored.iter().cloned()));
+        let changed = self.catalog.refresh(&self.engine, own_host_nodes().into_iter().chain(stored.iter().cloned()));
         let new: Vec<String> = self.catalog.nodes().iter().filter(|n| !stored.contains(*n)).cloned().collect();
         match store.add_host_nodes(&new) {
             Ok(()) => stored.extend(new),
@@ -269,11 +270,36 @@ impl Rt {
         changed
     }
 
+    /// Pumpkin's registry as read now, with the nodes of every plugin loaded
+    /// ([`host::registered`]): keeps the list and rebuilds the catalog. Returns
+    /// whether it changed; then every online player needs a new plan.
+    pub fn register(&mut self, nodes: Vec<String>) -> bool {
+        let nodes = host::registered(nodes, &self.engine.registered);
+        if nodes == self.engine.registered {
+            return false;
+        }
+        if nodes.len() == host::MAX_REGISTERED {
+            self.warn(format!(
+                "PumboPerms: plugins registered more than {} permissions; the rest get no Tab completion and only wildcards of their namespace reach them",
+                host::MAX_REGISTERED
+            ));
+        }
+        let gone = !self.engine.registered.is_subset(&nodes);
+        self.engine.registered = nodes;
+        self.refresh_catalog();
+        // The plan takes the values of unloaded plugins off the online players:
+        // it knows what each of them has.
+        if gone && self.ready && !passive() {
+            self.forget_old_nodes();
+        }
+        true
+    }
+
     /// After the first pass took them off the online players: forgets the
-    /// nodes nobody has in the data any more.
+    /// nodes neither the data nor Pumpkin's registry has any more.
     fn forget_old_nodes(&mut self) {
         let mut fresh = Catalog::pumpkin();
-        fresh.refresh(&self.engine.perms, own_host_nodes());
+        fresh.refresh(&self.engine, own_host_nodes());
         let (Some(store), Some(stored)) = (self.engine.store(), self.stored.as_mut()) else { return };
         let old: Vec<String> = stored.iter().filter(|n| !fresh.nodes().contains(*n)).cloned().collect();
         match store.remove_host_nodes(&old) {

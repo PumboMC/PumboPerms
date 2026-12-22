@@ -23,7 +23,6 @@ use pumbo_contracts::permissions::drop_shadowed;
 use crate::context::Query;
 use crate::engine::Engine;
 use crate::node;
-use crate::perms::Perms;
 
 /// A change on the host.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -58,23 +57,26 @@ impl Catalog {
     }
 
     /// Rebuilds the list: the built-in nodes, `known` (nodes set on the host
-    /// before, the plugin's own nodes), every node in the data, every group as
-    /// `group.<name>`, and `<namespace>:*` for every namespace in the list and
-    /// of the Pumbo plugins when the data has a wildcard the host cannot read
-    /// (`*`, `pumbo.*`). Returns whether the list changed.
-    pub fn refresh<S: AsRef<str>>(&mut self, perms: &Perms, known: impl IntoIterator<Item = S>) -> bool {
+    /// before, the plugin's own nodes), the nodes in the host's registry,
+    /// every node in the data, every group as `group.<name>`, and
+    /// `<namespace>:*` for every namespace in the list and of the Pumbo plugins
+    /// when the data has a wildcard the host cannot read (`*`, `pumbo.*`).
+    /// Returns whether the list changed.
+    pub fn refresh<S: AsRef<str>>(&mut self, e: &Engine, known: impl IntoIterator<Item = S>) -> bool {
+        let spelled = spelling(&e.registered);
         let mut nodes = self.builtin.clone();
         nodes.extend(known.into_iter().map(|s| s.as_ref().to_string()));
+        nodes.extend(e.registered.iter().cloned());
         let mut global_wildcard = false;
-        for n in perms.all_nodes() {
-            let host = node::host_form(n);
+        for n in e.perms.all_nodes() {
+            let host = spelled(&node::host_form(n));
             if is_global_wildcard(&host) {
                 global_wildcard = true;
                 continue;
             }
             nodes.insert(host);
         }
-        for g in perms.groups() {
+        for g in e.perms.groups() {
             nodes.insert(node::group_node(&g.name));
         }
         if global_wildcard {
@@ -85,7 +87,7 @@ impl Catalog {
             return false;
         }
         self.exact = exact_of(&nodes);
-        self.canonical = canonical_of(&nodes);
+        self.canonical = canonical_of(&nodes).into_iter().map(|(c, h)| (c, spelled(&h))).collect();
         self.nodes = nodes;
         true
     }
@@ -100,6 +102,49 @@ impl Catalog {
 
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
+    }
+}
+
+/// Registered nodes kept at most: a plugin may register one for every name a
+/// player types.
+pub const MAX_REGISTERED: usize = 8000;
+
+/// The nodes of the host's registry PumboPerms can decide, spelled as there.
+/// Any plugin writes to it, so names that are no exact node are left out, and
+/// PumboPerms' own, which it knows already. Above [`MAX_REGISTERED`] the
+/// nodes `known` from before stay.
+pub fn registered(nodes: impl IntoIterator<Item = String>, known: &BTreeSet<String>) -> BTreeSet<String> {
+    let usable = |n: &String| {
+        n.contains(':')
+            && !node::is_wildcard(n)
+            && node::normalize(n).is_ok_and(|c| !c.starts_with(crate::engine::OWN_NODES))
+    };
+    let (mut kept, new): (BTreeSet<String>, BTreeSet<String>) =
+        nodes.into_iter().filter(usable).partition(|n| known.contains(n));
+    let room = MAX_REGISTERED.saturating_sub(kept.len());
+    kept.extend(new.into_iter().take(room));
+    kept
+}
+
+/// Spells a node the way its plugin registered it, or at least the namespace:
+/// the host compares letter by letter, and the data is in lower case.
+fn spelling(registered: &BTreeSet<String>) -> impl Fn(&str) -> String {
+    let mut own: HashMap<String, String> = HashMap::new();
+    for n in registered.iter().filter(|n| n.bytes().any(|b| b.is_ascii_uppercase())) {
+        own.insert(n.to_lowercase(), n.clone());
+        if let Some((namespace, _)) = n.split_once(':') {
+            own.insert(namespace.to_lowercase(), namespace.to_string());
+        }
+    }
+    move |host| {
+        let Some((namespace, key)) = host.split_once(':').filter(|_| !own.is_empty()) else {
+            return host.to_string();
+        };
+        match (own.get(&host.to_lowercase()), own.get(&namespace.to_lowercase())) {
+            (Some(node), _) => node.clone(),
+            (None, Some(namespace)) => format!("{namespace}:{key}"),
+            (None, None) => host.to_string(),
+        }
     }
 }
 
@@ -152,7 +197,13 @@ pub fn wanted_and_hidden(
     e.load_user(uuid, now);
     let q = e.query(world);
     let mut set = BTreeMap::new();
-    let effective = e.perms.effective(uuid, &q, now);
+    let (effective, data) = e.perms.effective_and_nodes(uuid, &q, now);
+    // Only the registry of the host names it. The host reads an exact node as a
+    // wildcard too, so such a node must not change the answer for others, which
+    // their plugin may register only when it first asks for them.
+    let registry_only = |canonical: &str, host: &str| {
+        e.registered.contains(host) && !catalog.builtin.contains(host) && !data.contains(canonical)
+    };
     // Only a node of the player's own data, or one under its wildcards, can be decided.
     for (n, _) in effective.nodes() {
         let from: Vec<(&String, &String)> = match n.strip_suffix('*') {
@@ -169,6 +220,17 @@ pub fn wanted_and_hidden(
             }
         }
     }
+    // Such a node over a narrower wildcard with another value would hide it.
+    let narrower = set.iter().filter(|(w, _)| w.ends_with(".*"));
+    let hiding: Vec<String> = narrower
+        .flat_map(|(w, v)| w.match_indices('.').filter_map(|(i, _)| w.get(..i)).map(move |parent| (parent, v)))
+        .filter(|(parent, v)| set.get(*parent).is_some_and(|value| value != *v))
+        .filter(|(parent, _)| node::normalize(parent).is_ok_and(|c| registry_only(&c, parent)))
+        .map(|(parent, _)| parent.to_string())
+        .collect();
+    for parent in hiding {
+        set.remove(&parent);
+    }
     // Pumpkin reads an exact `ns:a` set to true as a wildcard: the catalog nodes under one.
     let mut under_true = BTreeSet::new();
     for (parent, _) in set.iter().filter(|(n, v)| **v && !node::is_wildcard(n) && n.matches(':').count() == 1) {
@@ -177,6 +239,7 @@ pub fn wanted_and_hidden(
         let below = below.take_while(|(c, _)| c.starts_with(parent.as_str()));
         let below =
             below.filter(|(c, h)| c.get(parent.len()..).is_some_and(|r| r.starts_with('.')) && !node::is_wildcard(h));
+        let below = below.filter(|(c, h)| !registry_only(c, h));
         under_true.extend(below.map(|(_, h)| h.clone()));
     }
     let hidden = shadowed(&mut set, &under_true);
@@ -397,7 +460,7 @@ mod tests {
             d.add_parent(ParentNode { group: "vip".into(), context: Contexts::global(), expiry: None })
         });
         let mut c = Catalog::new(["minecraft:command.gamemode", "minecraft:command.stop", "pumpkin:command.tps"]);
-        c.refresh(&e.perms, ["pumboperms:reload"]);
+        c.refresh(&e, ["pumboperms:reload"]);
         let n = c.nodes();
         for want in
             ["minecraft:command.*", "pumbobans:*", "essentials.fly", "group.vip", "group.default", "pumboperms:reload"]
@@ -428,7 +491,7 @@ mod tests {
             d.set_permission(perm("minecraft:command.op", false));
         });
         let mut c = Catalog::new(["minecraft:command.op", "minecraft:command.give", "pumpkin:command.tps"]);
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         assert!(c.nodes().contains("minecraft:*") && c.nodes().contains("pumpkin:*"));
         assert!(!c.nodes().contains("*"));
         let w = wanted(&mut e, U, "", 0, 0, &c);
@@ -496,7 +559,7 @@ mod tests {
         let mut e = engine();
         member_of(&mut e, "mod", &[("pumbo.bans.*", true), ("pumbo.bans.exempt.*", false)]);
         let mut c = Catalog::new(pumbo_common::pumpkin::COMMAND_NODES.iter().copied());
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         let w = wanted(&mut e, U, "world", 0, 0, &c);
         let core = e.perms.check(U, "pumbo.bans.exempt.ban", &e.query("world"), 0);
         assert_eq!(core, Some(false));
@@ -508,7 +571,7 @@ mod tests {
         let mut e = engine();
         member_of(&mut e, "admin", &[("pumbo.*", true)]);
         let mut c = Catalog::new(pumbo_common::pumpkin::COMMAND_NODES.iter().copied());
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         let w = wanted(&mut e, U, "world", 0, 0, &c);
         assert_eq!(e.perms.check(U, "pumbo.bans.ban", &e.query("world"), 0), Some(true));
         assert_eq!(pumpkin_has(&w, "pumbobans:ban"), Some(true), "{w:?}");
@@ -525,7 +588,7 @@ mod tests {
             })
             .unwrap();
         let mut c = Catalog::new(Vec::<String>::new());
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         assert!(c.nodes().contains("pumbobans:limit.helper"));
         // U is an operator of level 3 outside helper.
         let w = wanted(&mut e, U, "world", 3, 0, &c);
@@ -538,7 +601,7 @@ mod tests {
         let mut e = engine();
         member_of(&mut e, "mod", &[("pumbo.bans.notify", true), ("minecraft:command.random", true)]);
         let mut c = Catalog::pumpkin();
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         let w = wanted(&mut e, U, "world", 0, 0, &c);
         for (parent, child) in [
             ("pumbobans:notify", "pumbobans:notify.silent"),
@@ -610,10 +673,94 @@ mod tests {
         let d = decisions(&mut e, U, "", 0);
         assert!(d.contains(&("essentials:fly.speed".to_string(), false)), "{d:?}");
         let mut c = Catalog::new(Vec::<String>::new());
-        c.refresh(&e.perms, Vec::<String>::new());
+        c.refresh(&e, Vec::<String>::new());
         let (w, hidden) = wanted_and_hidden(&mut e, U, "world", 0, 0, &c);
         assert_eq!(hidden, vec![("essentials:fly".to_string(), "essentials:fly.*".to_string())]);
         assert_eq!(pumpkin_has(&w, "essentials:fly.speed"), Some(false), "{w:?}");
+    }
+
+    /// The host's answer for `node` from what `nodes` of one group send, with
+    /// `registry` in Pumpkin's registry; `None`: Pumpkin's own default.
+    fn sent(nodes: &[(&str, bool)], registry: &[&str], node: &str) -> Option<bool> {
+        let mut e = engine();
+        member_of(&mut e, "staff", nodes);
+        e.registered = registered(registry.iter().map(|n| n.to_string()), &BTreeSet::new());
+        let mut c = Catalog::pumpkin();
+        c.refresh(&e, Vec::<String>::new());
+        let (w, left_out) = wanted_and_hidden(&mut e, U, "world", 0, 0, &c);
+        // `/pp user <name> info` and `permission check` name what is left out.
+        let q = e.query("world");
+        let lower = |(w, n): (String, String)| (w.to_lowercase(), n.to_lowercase());
+        let shown = hidden(&mut e, U, &q, 0);
+        assert_eq!(left_out.into_iter().map(lower).collect::<Vec<_>>(), shown);
+        pumpkin_has(&w, node)
+    }
+
+    #[test]
+    fn global_wildcard_covers_registered_namespaces() {
+        let registry = ["regions:use", "regions:region.claim"];
+        assert_eq!(sent(&[("*", true)], &registry, "regions:region.claim"), Some(true));
+        assert_eq!(sent(&[("*", true)], &registry, "regions:made.later"), Some(true), "the whole namespace");
+        assert_eq!(sent(&[("*", true)], &["other:use"], "regions:region.claim"), None);
+        let but_bypass = [("*", true), ("regions:bypass", false)];
+        assert_eq!(sent(&but_bypass, &["regions:bypass", "regions:use"], "regions:bypass"), Some(false));
+        // Nothing decided, nothing sent: the defaults of the plugin stay.
+        assert_eq!(sent(&[("minecraft:command.give", true)], &registry, "regions:use"), None);
+    }
+
+    #[test]
+    fn registered_nodes_keep_pumpkins_answer_under_an_exact_parent() {
+        // Pumpkin reads `regions:region.claim` as a wildcard. A node nobody
+        // named stays with that answer, whether its plugin registered it yet or not.
+        let nodes = [("regions:region.claim", true)];
+        assert_eq!(sent(&nodes, &[], "regions:region.claim.spawn"), Some(true));
+        assert_eq!(sent(&nodes, &["regions:region.claim.spawn"], "regions:region.claim.spawn"), Some(true));
+    }
+
+    #[test]
+    fn registered_parent_does_not_hide_a_narrower_wildcard() {
+        for (all, below) in [(true, false), (false, true)] {
+            for wide in ["*", "regions:*"] {
+                let nodes = [(wide, all), ("regions:flag.*", below)];
+                let registry = ["regions:flag", "regions:flag.pvp", "regions:claim"];
+                assert_eq!(sent(&nodes, &registry, "regions:flag.pvp"), Some(below));
+                assert_eq!(sent(&nodes, &registry, "regions:flag.made.later"), Some(below), "{wide} {all}");
+                assert_eq!(sent(&nodes, &registry, "regions:claim"), Some(all));
+            }
+        }
+    }
+
+    #[test]
+    fn nodes_go_to_pumpkin_in_the_spelling_of_their_plugin() {
+        let registry = ["RegionMap:use", "RegionMap:Edit.All"];
+        assert_eq!(sent(&[("regionmap:use", true)], &registry, "RegionMap:use"), Some(true));
+        assert_eq!(sent(&[("regionmap:edit.all", true)], &registry, "RegionMap:Edit.All"), Some(true));
+        assert_eq!(sent(&[("regionmap:*", true)], &registry, "RegionMap:made.later"), Some(true));
+        let nodes = [("*", true), ("regionmap:edit.*", false)];
+        assert_eq!(sent(&nodes, &registry, "RegionMap:edit.made.later"), Some(false), "the denial holds");
+    }
+
+    #[test]
+    fn behind_the_proxy_a_wildcard_covers_the_namespaces_the_data_names() {
+        let mut e = engine();
+        member_of(&mut e, "staff", &[("*", true)]);
+        let named = |e: &mut Engine| decisions(e, U, "", 0).contains(&("regions:*".to_string(), true));
+        assert!(!named(&mut e), "the proxy has no list of the plugins on the servers");
+        member_of(&mut e, "other", &[("regions:use", true)]);
+        assert!(named(&mut e));
+    }
+
+    #[test]
+    fn unusable_registered_nodes_are_left_out() {
+        let odd = ["noname", "a:b:c", "a:", ":b", "a:b c", "a:*", "a:b.*", "pumboperms:reload", "a:\u{17c}"];
+        let odd = odd.iter().map(|n| n.to_string()).chain(["a:".to_string() + &"x".repeat(300), "a:b".into()]);
+        assert_eq!(registered(odd, &BTreeSet::new()), BTreeSet::from(["a:b".to_string()]));
+        // Above the limit the nodes known before stay.
+        let first = BTreeSet::from(["z:first".to_string()]);
+        let many = (0..MAX_REGISTERED * 2).map(|n| format!("a:n{n}")).chain(["z:first".to_string()]);
+        let kept = registered(many, &first);
+        assert_eq!(kept.len(), MAX_REGISTERED);
+        assert!(kept.contains("z:first"));
     }
 
     #[test]

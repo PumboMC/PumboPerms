@@ -135,7 +135,9 @@ pub fn complete(e: &mut Engine, who: &Who, args: &[String], online: &[KnownName]
             ("node", _) => {
                 let catalog = COMMAND_NODES.iter().chain(PUMBO_NODES).map(|n| n.to_string());
                 let limits = LIMIT_NODES.iter().map(|(n, _)| n.to_string());
-                e.perms.all_nodes().iter().cloned().chain(catalog).chain(own_nodes()).chain(limits).collect()
+                let registered = e.registered.iter().map(|n| n.to_lowercase());
+                let named = e.perms.all_nodes().iter().cloned();
+                named.chain(catalog).chain(own_nodes()).chain(limits).chain(registered).collect()
             }
             ("true|false", _) => vec!["true".into(), "false".into()],
             ("context...", _) => context::KEYS.iter().map(|k| format!("{k}=")).collect(),
@@ -153,9 +155,9 @@ pub fn complete(e: &mut Engine, who: &Who, args: &[String], online: &[KnownName]
             }
         }
     }
+    options.retain(|o| o.to_lowercase().starts_with(&typed));
     options.sort();
     options.dedup();
-    options.retain(|o| o.to_lowercase().starts_with(&typed));
     options.truncate(100);
     options
 }

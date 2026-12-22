@@ -4,6 +4,18 @@ All notable changes to PumboPerms, one section per release. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- On Pumpkin, Tab completes the permissions of every loaded plugin.
+
+### Changed
+
+- On Pumpkin, `*` automatically covers the permissions of every loaded plugin.
+
+### Fixed
+
+- Permissions of plugins with capital letters in their name, such as `MyPlugin:use`, work on Pumpkin.
+
 ## [2.0.0] - 2026-12-17
 
 ### Changed

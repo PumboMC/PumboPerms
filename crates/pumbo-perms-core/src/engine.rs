@@ -34,6 +34,9 @@ pub struct Engine {
     /// The command in help, usage lines and clicks: [`crate::command::ROOT`],
     /// or what the platform registered instead.
     pub root: String,
+    /// The nodes in the host's own registry ([`crate::host::registered`]),
+    /// where the platform can list it; empty elsewhere.
+    pub registered: BTreeSet<String>,
     /// The import ledgers as stored (a damaged one as its error), read once:
     /// every join looks at them.
     ledgers: Result<BTreeMap<String, Result<Ledger, String>>, String>,
@@ -85,6 +88,7 @@ impl Engine {
             broken: None,
             server_groups: BTreeMap::new(),
             root: crate::command::ROOT.to_string(),
+            registered: BTreeSet::new(),
             ledgers: Err("no database".into()),
             reported: BTreeSet::new(),
             changes: None,
