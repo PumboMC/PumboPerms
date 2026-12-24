@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "pumbo-perms-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "proptest",
  "pumbo-common",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "pumbo-perms-prox"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "pumbo-common",
  "pumbo-contracts",
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "pumbo-perms-pumpkin"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "pumbo-common",
  "pumbo-perms-core",

@@ -4,6 +4,8 @@ All notable changes to PumboPerms, one section per release. The format follows [
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-24
+
 ### Added
 
 - On Pumpkin, Tab completes the permissions of every loaded plugin.
@@ -126,7 +128,8 @@ No changes in PumboPerms; built with the shared library of 0.1.1-beta.
 
 First public beta.
 
-[Unreleased]: https://github.com/PumboMC/PumboPerms/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/PumboMC/PumboPerms/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/PumboMC/PumboPerms/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/PumboMC/PumboPerms/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/PumboMC/PumboPerms/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/PumboMC/PumboPerms/compare/v1.0.1...v1.0.2
