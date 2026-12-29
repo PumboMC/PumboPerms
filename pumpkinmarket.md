@@ -28,6 +28,10 @@ Permissions and groups apply at once, without a restart or reload.
 
 ![/pp user Cayenne promote staff](assets/market/promote.png)
 
+## Chat and formatting
+
+PumboPerms stores the ranks, prefixes and suffixes. To show them in chat, install [TabascoUI](https://github.com/PumboMC/TabascoUI): it formats the chat, the player list, the name tags and the scoreboard, and reads the ranks from PumboPerms by itself.
+
 ## Commands
 
 `/pp help` lists the commands you may use; click one to type it. `/pp` is short for `/pumboperms`. The [command list](https://github.com/PumboMC/PumboPerms/blob/main/docs/commands.md) has every argument and permission.
